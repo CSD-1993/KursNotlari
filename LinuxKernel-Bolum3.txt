@@ -3312,12 +3312,12 @@ void exit_sys(const char *msg)
 ----------------------------------------------------------------------------------------------------------------------*/
 
 /*----------------------------------------------------------------------------------------------------------------------
-    fork işlemi ve thread yaratma işlemi çekirdek tarafından tipik olarak ana hatlarıyla şöyle yapılmaktadır:
+    Proses ve thread yaratma işlemlerini Linux çekirdeği ana hatlarıyla kabaca üç aşamada yapmaktadır:
 
-    1) Çekirdek alt ptoses ya da thread için yeni bir task_struct nesnesi tahsis eder.
+    1) Çekirdek alt proses ya da thread için yeni bir task_struct nesnesi tahsis eder.
     2) Üst prosesin (thread söz konusu olduğunda onu yaratan thread'in) task_struct nesnesinin içeriğini yeni yaratılan 
     task_struct nesnesine kopyalar. 
-    3) Yeni yaratılan ve kopyalnamış olan task_struct nesnesinde çeşitli düzeltmeler yapar. 
+    3) Yeni yaratılan ve kopyalanmış olan task_struct nesnesinde çeşitli düzeltmeler yapar.
 ----------------------------------------------------------------------------------------------------------------------*/
 
 /*----------------------------------------------------------------------------------------------------------------------
@@ -3414,25 +3414,25 @@ void exit_sys(const char *msg)
 
     *p = *current;	/* NOTE! this doesn't copy the supervisor stack */
 
-    Bundan sonra yukarıda da belirttiğimiz gibi artık yeni yaratılan task_struct nesnesi üzerinde değişiklikler yapılmıtır. 
-    Hala çekirdekte bu ana yöntem izlenmektedir. Tabii zaman içerisinde ayrıntılarda pek çok değişiklik yapılmıştır. 
+    Bundan sonra yukarıda da belirttiğimiz gibi artık yeni yaratılan task_struct nesnesi üzerinde düzeltmeler yapılmıştır. 
+    Zaman içerisinde ayrıntılarda pek çok değişiklik yapılmıştır. Ancak hala çekirdekte bu ana yöntem izlenmektedir. 
     Biz burada güncel çekirdekleri dikkate alacağız.
 ----------------------------------------------------------------------------------------------------------------------*/
 
 /*----------------------------------------------------------------------------------------------------------------------
-    Güncel çekirdeklerde yukarıda da belirttiğimiz gibi taban sistem fonksiyonu sys_clone ve sys_clone3 fonksiyonlarıdır. 
+    Güncel çekirdeklerde yukarıda da belirttiğimiz gibi taban sistem fonksiyonları sys_clone ve sys_clone3 fonksiyonlarıdır. 
     Kullanıcı modundaki "glibc" kütüphanesinin clone fonksiyonu da doğrudan sys_clone sistem fonksiyonunu çağırmaktadır. 
-    Öte yandan yukarıda da gördüğünüz gibi sys_clone fonksiyonu da aslında kernel_clone fonksiyonun bir sarmalayıcısıdır. 
-    O halde güncel çekirdeklerdeki asıl taban fonksiyon kernel_clone fonksonudur. 
+    Öte yandan yukarıda da gördüğünüz gibi sys_clone fonksiyonu da aslında kernel_clone fonksiyonunun bir sarmalayıcısıdır. 
+    O halde güncel çekirdeklerdeki yaratım yapan asıl taban fonksiyon kernel_clone fonksiyonudur. 
 
-    üst prosesin (ya da thread'ler söz konusu olduğunda thread'i yaratan thread'in) task_struct yapısı yeni yaratılan 
-    task_struct nesnesine kopyalandığında task_struct içerisindeki göstericileri elemanlarının adresleri kopyalnmış 
-    olur. Bu tür kopyalamalara "sığ kopyalama (shallow copy)" dendiğini anımsayınız. Örneğin anımsanacağı gibi prosesin 
-    sanal bellek alanına ilişkin bilgiler mm_struct nesnesi içerisinde tutulmaktadır ve task_struct içerisindei mm 
-    göstericisi bu nesneyi göstermektedir. Sığ kopyalaa yapıldığında yeni task_struct nesnesinin mm elemanı da aynı 
-    nesneyi gösterir hale gelmaktedir:
+    Üst prosesin (ya da thread'ler söz konusu olduğunda thread'i yaratan thread'in) task_struct yapısı yeni yaratılan 
+    task_struct nesnesine kopyalandığında task_struct içerisindeki göstericilerin içerisindeki adresler kopyalanmış olur. 
+    Bu tür kopyalamalara "sığ kopyalama (shallow copy)" dendiğini anımsayınız. Örneğin anımsanacağı gibi prosesin sanal 
+    bellek alanına ilişkin bilgiler mm_struct nesnesi içerisinde tutulmaktadır ve task_struct içerisindeki mm göstericisi 
+    bu nesneyi göstermektedir. Sığ kopyalama yapıldığında yeni task_struct nesnesinin mm elemanı da aynı nesneyi gösterir 
+    hale gelmektedir:
 
-      Üst process                                                Üst proses 
+      Üst Proses                                                  Alt Pross 
       task_struct                                                task_struct
     ┌──────────────┐                                          ┌──────────────┐
     │     ...      │                mm_struct                 │     ...      │
@@ -3447,13 +3447,14 @@ void exit_sys(const char *msg)
 
     Eğer bu sığ kopyalama böyle bırakılırsa bu durumda üst proses ile alt proses aynı bellek alanını kullanır. Bu da 
     thread anlamına gelmektedir. Çünkü thread'lerin proseslerden en önemli farklılığı (ama tek farklılığı değil) aynı 
-    bellek alanını kullanmasıdır (Ancak thread'lerin ayrı stack'leri vardır). Bu örnekten de görüldüğü gibi sığ 
-    kopyalamanın yapılmak istense de yine de kopyalnmış nesneler üzerinde birtakım düzeltmelerin yapılması gerekebilmektedir. 
-    Örneğin pek çok nesnein bir kullanım sayacı vardır. Kullanım sayacı o nesneyi kaç göstericinin gösterdiğini 
-    belirtmektedir. Sığ kopyalama yapıldıktan sonra nesnenin kullanım sayacının da artırılması gerekebilmektedir. 
+    bellek alanını kullanmasıdır (Ancak thread'lerin ayrı stack'leri olduğunu anımsayınız). Burada bir noktaya dikkatinizi 
+    çekmek istiyoruz. Sığ kopyalama yapılmak istense bile yine kopyalanmış nesneler üzerinde birtakım düzeltmelerin 
+    yapılması gerekebilmektedir. Örneğin pek çok nesnenin bir kullanım sayacı vardır. Kullanım sayacı o nesneyi kaç 
+    göstericinin gösterdiğini belirtmektedir. Sığ kopyalama yapıldıktan sonra nesnenin kullanım sayacının da artırılması 
+    gerekmektedir.
     
-    İşte clone fonksiyonunda yani (kernel_clone) fonksiyonunda hangi task_struct elemanlarının sığ kopyalanacağı 
-    hangilerinin derin kopyalanacağı fonksiyonun flags parametresiyle belirtilmektedir. 
+    İşte sys_clone fonksiyonunda ve onun çağırdığı kernel_clone fonksiyonunda hangi task_struct elemanlarının sığ 
+    kopyalanacağı hangilerinin derin kopyalanacağı fonksiyonun flags parametresiyle belirtilmektedir. 
 ----------------------------------------------------------------------------------------------------------------------*/
 
 /*----------------------------------------------------------------------------------------------------------------------
