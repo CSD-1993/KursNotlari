@@ -3458,21 +3458,31 @@ void exit_sys(const char *msg)
 ----------------------------------------------------------------------------------------------------------------------*/
 
 /*----------------------------------------------------------------------------------------------------------------------
-    kernel_clone fonksiyonun gerçekleştirimini anlayabilmek için önce onun sarmalayıcısı olan sys_clone sistem fonksiyonunun
+    kernel_clone fonksiyonunun gerçekleştirimini anlayabilmek için önce onun sarmalayıcısı olan sys_clone sistem fonksiyonunun
     işlevselliğini ele alalım. Yukarıda da belirttiğimiz gibi aslında sys_clone fonksiyonu da "glibc" kütüphanesinde 
-    clone fonksiyonu tarafından sarmalanmıştır. clone fonksiyonun prototipi şöyledir:
+    clone fonksiyonu tarafından sarmalanmıştır:
+    
+           Kullanıcı Alanı       ║                Çekirdek Alanı
+                                 ║
+                                 ║
+   ┌─────────────┐               ║    ┌─────────────┐        ┌──────────────┐
+   │   clone.    │───────────────╫───►│  sys_clone  │───────►│ kernel_clone │───►  ...
+   └─────────────┘   syscall     ║    └─────────────┘        └──────────────┘
+                                 ║
+    
+    clone fonksiyonunun prototipi şöyledir:
 
-    #define _GNU_SOURCE             /* See feature_test_macros(7) */
+    #define _GNU_SOURCE
     #include <sched.h>
 
-    int clone(int (*fn)(void *), void *child_stack, int flags, void *arg, ... 
-            /* pid_t *ptid, struct user_desc *tls, pid_t *ctid */ );
+    int clone(int (*fn)(void *), void *child_stack, int flags, void *arg, ...
+              /* pid_t *ptid, struct user_desc *tls, pid_t *ctid */ );
 
     Prototipin sonundaki ... (ellipsis) atomuna dikkat ediniz. Fonksiyon değişken sayıda argüman alabilmektedir.
     Açıklama satırında belirtilen ptid, tls ve ctid parametreleri flags parametresinde ilgili bayraklar girilmişse 
     fonksiyon tarafından kullanılmaktadır. 
 
-    Fonksiyonun parametreleri kısa açıklamayı aşağıdaki tabloda veriyoruz:
+    Fonksiyonun parametrelerine ilişkin kısa açıklamaları aşağıdaki tabloda veriyoruz:
 
     ┌─────────────┬────────────────────────────────────────────────────────────┐
     │  Parametre  │                           Anlamı                           │
@@ -3492,21 +3502,25 @@ void exit_sys(const char *msg)
     │ parent_tid  │ CLONE_PARENT_SETTID bayrağı verilmişse alt prosesin TID    │
     │             │ değerinin yazılacağı adres.                                │
     ├─────────────┼────────────────────────────────────────────────────────────┤
-    │ tls         │ CLONE_SETTLS bayrağı verilmişse alt prosesin Thread Local  │
-    │             │ Storage alanı.                                             │
+    │ tls         │ CLONE_SETTLS bayrağı verilmişse alt prosesin "Thread Local │
+    │             │ Storage" alanı.                                            │
     ├─────────────┼────────────────────────────────────────────────────────────┤
     │ child_tid   │ CLONE_CHILD_SETTID ya da CLONE_CHILD_CLEARTID bayrağı      │
     │             │ verilmişse kullanılacak adres.                             │
     └─────────────┴────────────────────────────────────────────────────────────┘
     
-    Fonksiyonun birinci parametresi yeni alt prosesin ya da thread'in akışının başlatılacağı fonksiyonu belirtmektedir. 
-    Aslında kernel_clone fonksiyonun kullanığı kernel_clone_args yapısının fn isimli elemanı yaratılan yeni akışın 
-    çağrılacağı fonksiyonun adresini barındırmaktadır ancak sys_clone ve sys_clone3 sistem fonksiyonları bu adresi 
-    kernel_clone_args fonksiyonuna taşımamaktadır. Dolayısıyla aslında sys_clone fonksiyonun böyle bir parametresi 
-    yoktur. sys_clone3 fonksiyonuna verilen kernel_clone_args nesnesinin bu alanı da kernel_clone fonksiyonuna kopyalanmamaktadır. 
-    Yani özetle "glibc" kütüphanesindeki clone sarmalayıcısı aslında kendi içerisinde yeni bir proses ya da thread 
-    yaratıldıktan sonra bu fonksiyonu çağırmaktadır. "glibc" kütüphanesindeki clone fonksiyonu sembolik makine dilinde 
-    şöyle yazılmıştır:
+    Fonksiyonun birinci parametresi yeni yaratılacak alt proses ya da thread akışının başlatılacağı fonksiyonu belirtmektedir. 
+    Aslında kernel_clone fonksiyonunun kullandığı kernel_clone_args yapısının da fn isimli bir elemanı vardır. Ancak bu fn 
+    elemanı sys_clone ve sys_clone3 sistem fonksiyonları tarafından doldurulmamaktadır. Bu elemanın NULL olarak bırakılması 
+    "yeni yaratılan akışın kernel_clone fonksiyonunun bitişinden başlatılacağı yani akışın kullanıcı modundan devam edeceği" 
+    anlamına gelmektedir. Yukarıda da belirttiğimiz gibi sys_clone ve sys_clone3 (dolayısıyla "glibc" clone fonksiyonu) bu 
+    fn elemanını doldurmayıp NULL olarak bırakmaktadır. "glibc" kütüphanesinin clone fonksiyonuna adresi geçirilen fonksiyon 
+    ise akış sistem fonksiyonundan dönünce clone fonksiyonunun kendisi tarafından çağrılmaktadır. kernel_clone fonksiyonunun 
+    kullandığı kernel_clone_args yapısının fn elemanı çekirdek içerisindeki fonksiyonların adreslerini tutmak için bulundurulmuştur. 
+    Bu eleman kernel_thread gibi bazı çekirdek fonksiyonları tarafından akışın çekirdeğin bir fonksiyonundan başlatılması 
+    amacıyla kullanılmaktadır. 
+
+    "glibc" kütüphanesindeki clone fonksiyonu sembolik makine dilinde 64 bit Intel mimarisi için şöyle yazılmıştır:
 
     ENTRY (__clone)
         testq   %rdi,%rdi          /* fn == NULL ? -> EINVAL */
@@ -3538,10 +3552,10 @@ void exit_sys(const char *msg)
         movl    $SYS_ify(exit), %eax
         syscall                    /* exit (thread), not exit_group */
 
-    Kod AT&T stiliyle 64 bit Intel işlemcileri için yazılmıştır. Burada önce sys_clone sistem fonksiyonu çağrılmıştır.
-    Sonra parametre olarak verilen fn fonksiyonu çağrılmıştır. Eğer akış fn fonksiyonundan geri dönerse bu kez sys_exit
-    sistem fonksiyonu çağrılmıştır. Yani görüldüğü gibi aslında yeni akış sys_clone sistem fonksiyonun sonun başlatılmıştır
-    ve bu fn fonksiyonun çağrılması kütüphane tarafındna yapılmaktadır. 
+    Burada önce sys_clone sistem fonksiyonu çağrılmıştır. Sistem fonksiyonu geri döndüğünde de parametre olarak verilen fn 
+    fonksiyonu çağrılmıştır. Eğer akış fn fonksiyonundan geri dönerse bu kez sys_exit sistem fonksiyonunun çağrıldığına dikkat 
+    ediniz. Yani görüldüğü gibi aslında yeni akış sys_clone sistem fonksiyonunun sonundan başlatılmaktadır ve bu fn fonksiyonunun 
+    çağrılması kütüphane tarafından yapılmaktadır. 
 
     clone fonksiyonun stack parametresi stack alanının en yükssek adresini almaktadır. Stack alanının yukarıya doğru 
     büyüdüğünü anımsayınız:
