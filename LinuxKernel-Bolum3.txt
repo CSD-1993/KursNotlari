@@ -3665,28 +3665,27 @@ void exit_sys(const char *msg)
     "glibc" kütüphanesinin clone fonksiyonu yukarıda da belirttiğimiz gibi aslında doğrudan sys_clone sistem fonksiyonunu 
     çağırmamaktadır. "glibc" clone fonksiyonu bir sarma fonksiyon durumundadır. Bizden akışın başlatılacağı fonksiyonun 
     adresini ve stack adresini istemektedir. Halbuki biz örneğin fork etkisi yaratmak istediğimizde bu parametrelerin 
-    sys_clone fonksiyonuna geçirilmesini istemeyiz. Bu durumda bazen bizin "glibc" clone fonksiyonunu değil doğrudan 
-    sys_clone fonksiyonu çağırmamız gerekebilir. Ayrıca yukarıda da belirtiğimiz gibi sys_clone3 isimli daha aşağı 
-    seviyeli yani doğrudan kernel_clone fonksiyonunun talep ettiği kernel_clone_args parametresi alan sistem fonksiyonu 
-    tasarlanmıştır. Ancak yukarıda da belirttiğimiz gibi sys_clone3 sistem fonksiyonu için kullanıcı modundan çağırabileceğimiz 
-    "glibc" kütüphane fonksiyonu yoktur. Tabii biz istersek "glibc" kütüphanesindeki sistem fonksionu çağırmak için 
-    kullanılan syscall fonksiyonu yoluyla bu sistem fonksiynunu çağırabiliriz. Aşaıda syscall fonksiyonu yoluyla 
-    sys_clone ve sys_clone3 sistem fonksiyonlarını çağıran sarma fonksiyonlar verilmiştir:
+    sys_clone fonksiyonuna geçirilmesini istemeyiz. Bu durumda kullanıcı modunda bazen bizim "glibc" clone fonksiyonunu 
+    değil doğrudan sys_clone fonksiyonunu çağırmamız gerekebilir. Ayrıca yukarıda da belirttiğimiz gibi sys_clone3 isimli 
+    daha aşağı seviyeli (yani doğrudan kernel_clone fonksiyonunun talep ettiği kernel_clone_args parametresi alan) sistem 
+    fonksiyonu da bulunmaktadır. Ancak yukarıda da belirttiğimiz gibi kullanıcı modundan çağırabileceğimiz sys_clone3 
+    sistem fonksiyonunu sarmalayan bir "glibc" kütüphane fonksiyonu yoktur. Tabii biz istersek bu sistem fonksiyonunu 
+    "glibc" kütüphanesindeki syscall fonksiyonu yoluyla da çağırabiliriz. Aşağıda syscall fonksiyonu yoluyla sys_clone 
+    ve sys_clone3 sistem fonksiyonlarını çağıran sarma fonksiyon örnekleri verilmiştir:
+
 
     pid_t sys_clone(unsigned long flags, void *stack, int *parent_tid, int *child_tid, unsigned long tls)
     {
         return (pid_t)syscall(SYS_clone, flags, stack, parent_tid, child_tid, tls);
     }
 
-    Bu fonksiyon tamamen çekirdekteki sys_clone sistem fonksiyonu aynı parametrelerle çağırmaktadır. 
-
     pid_t sys_clone3(struct clone_args *args, size_t size)
     {
         return (pid_t)syscall(SYS_clone3, args, size);
     }
 
-    Buradaki clone_args yapısı <linux/sched.h> dosyası içerisnde tanımlanmıştır. clone_args yapısı çekirdeğin kullandığı 
-    kernel_clone_args yapısına benzemektedir:
+    Buradaki clone_args yapısı <linux/sched.h> dosyası içerisinde tanımlanmıştır. clone_args yapısı çekirdeğin kullandığı 
+    kernel_clone_args yapısı ile bire bir aynı değildir, ancak ona benzemektedir:
 
     struct clone_args {
         __aligned_u64 flags;
@@ -3702,7 +3701,7 @@ void exit_sys(const char *msg)
         __aligned_u64 cgroup;        /* 5.7 */
     };
 
-    sys_clone sistem fonksiyonunun kodunu yukarıda vermiştik. Yeniden anımsatmak istiyoruz:
+    sys_clone3 sistem fonksiyonunun kodunu yukarıda vermiştik. Yeniden anımsatmak istiyoruz:
 
     SYSCALL_DEFINE2(clone3, struct clone_args __user *, uargs, size_t, size)
     {
@@ -3728,13 +3727,13 @@ void exit_sys(const char *msg)
         return kernel_clone(&kargs);
     }
 
-    Görüldüğü gibi sys_clone3 sistem fonksiyonu clone_args yapısı içerisindeki elemanları kernel_clone_args yapısına
-    yerleştirmektedir. 
+    Görüldüğü gibi sys_clone3 sistem fonksiyonu copy_clone_args_from_user çağrısı ile clone_args yapısı içerisindeki 
+    elemanları kernel_clone_args yapısına yerleştirmektedir. 
 
-    Burada bir noktaya dikkatinizi çekmek istiyoruz. "glibc" kütüphanesinin clone fonksyionunun flags parametresi ve
-    sys_clone sistem fonksiyonunun flags parametresi düşün anlamlı byte'ında üst prosese yollanacak sinyalin numarasını
+    Burada bir noktaya dikkatinizi çekmek istiyoruz. "glibc" kütüphanesinin clone fonksiyonunun flags parametresi ve
+    sys_clone sistem fonksiyonunun flags parametresi düşük anlamlı byte'ında üst prosese yollanacak sinyalin numarasını
     almaktadır. sys_clone sistem fonksiyonu bu byte'ı kernel_clone_args yapısının exit_signal elemanına atayıp 
-    kernel_clone fonksiyonunu çağırmaktadır. sys_clone3 fonksiyonun böyle bir flags parametresi yoktur. Dolayısıyla 
+    kernel_clone fonksiyonunu çağırmaktadır. sys_clone3 fonksiyonunun böyle bir flags parametresi yoktur. Dolayısıyla 
     bu sinyal numarası clone_args yapısının flags elemanına değil doğrudan exit_signal elemanına yerleştirilmelidir. 
 ----------------------------------------------------------------------------------------------------------------------*/
 
