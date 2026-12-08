@@ -16,7 +16,7 @@
                         (Notları sabit genişlikli font kullanan programlama editörleri ile açınız.)
                             (Editörünüzün "Line Wrapping" özelliğini pasif hale getiriniz.)
 
-                                          Son Güncelleme: 07/12/2026 - Pazartesi
+                                          Son Güncelleme: 08/12/2026 - Salı
 
 ---------------------------------------------------------------------------------------------------------------------------*/
 
@@ -7885,127 +7885,170 @@ void exit_sys(const char *msg)
                   │              │    ┌────┐
                   │              ├───►│ T3 │
                   │              │    └────┘
-                  ⋮       ⋮      ⋮      ⋮
+                  ⋮        ⋮      ⋮      ⋮
 
-    BURADA KALDIK>
-    Prosesler çalışmasına tek bir thread'le başlamaktadır. Yani fork işlemi ile aslında tek bir thread yaratılmaktadır. Bir 
-    proses birden fazla thread'e sahipken fork işlemi yapılsa bile yeni yaratılan alt proses tek bir thread ile yaratılmaktadır. 
-    O da fork işleminin yapıldığı thread'tir. Diğer thread'ler proses yaratıldıktan sonra programcı tarafından yaratılmaktadır. 
-    exec işlemi yapıldığında yine prosesin tüm thread'leri yok edilir. exec yapılan program tek bir thread'le çalışmaya başlar. 
-    Program çalışmaya başladığında var olan bu thread'e programın "ana thread'i (main thread)" denilmektedir. Örneğin biz 
-    "sample" programını çalıştırdığımızda çalışma tek bir thread ile başlatılmaktadır. Bu "sample" programının ana thread'idir. 
-    Thread'lerin olmadığı zamanlarda zaten proseslerin tek bir akışı vardı. Dolayısıyla o zamanlar yalnızca ana thread bulunmaktaydı.
+    Prosesler çalışmasına tek bir thread'le başlamaktadır. Yani fork işlemi ile aslında tek bir thread yaratılmaktadır. Bu 
+    thread'e prosesin ana thread'i (main thread) denilmektedir. Yani bir proses birden fazla thread'e sahipken fork işlemi 
+    yapılsa bile yeni yaratılan alt proses tek bir thread ile yaratılmaktadır. O tek thread çalışmaya fork işleminin 
+    yapıldığı thread'in koduyla balamaktadır. Proses çalışmaya tek bir thread'le başladığına göre prosesin diğer thread'leri 
+    proses yaratıldıktan sonra programcı tarafından yaratılmaktadır. exec işlemi yapıldığında yine prosesin tüm thread'leri 
+    yok edilir. exec yapılan program tek bir thread'le çalışmaya başlar. Örneğin biz fork ve exec ile "sample" programını 
+    çalıştırdığımızda "sample" programı çalışmasına tek bir thread ile başlamaktadır. Bu "sample" programının ana thread'idir. 
+    Artık diğer thread'lerin yaratılması "sample" programındaki kodlarla yapışmaktadır. 
+---------------------------------------------------------------------------------------------------------------------------*/
+
+/*---------------------------------------------------------------------------------------------------------------------------
+                                                55. Ders 08/12/2026 - Salı
 ---------------------------------------------------------------------------------------------------------------------------*/
 
 /*---------------------------------------------------------------------------------------------------------------------------
     Peki thread'lere neden gereksinim duyulmaktadır? Bunun birkaç bariz nedenini aşağıda maddeler halinde veriyoruz:
 
     1) Thread'ler arka plan işlemlerin yapılması için iyi bir araç oluşturmaktadır. Bir işi yaparken aynı zamanda arka planda
-    periyodik bir işlem yapmak istediğimizi düşünelim. Bu durumda biz bloke olursak artık o periyodik işlemi yapamayız. Örneğin:
+    periyodik başka bir işlem yapmak istediğimizi düşünelim. Bu durumda biz bloke olursak artık o periyodik işlemi yapamayız. 
+    Örneğin:
 
     for (;;) {
         ch = getchar();
-        proc(ch);
-        <saati bas>
+        karakteri_isle(ch);
+        saati_bas();
     }
 
-    Buradaki temsili kodda klavyeden bir karakter okunmuş ve o karakter işlenmiştir. Ancak arka planda ekrana bir saat de 
+    Buradaki temsili kodda klavyeden bir karakter okunmuş ve o karakter işlenmiştir. Ancak arka planda ekrana canlı bir saat de 
     basılmaktadır. Oysa getchar gibi bir işlemde bloke oluşacağı için ekrandaki saat duracaktır. İşte eskiden bu tür işlemler 
-    oldukça zor biçimde ancak dolaylı olarak gerçekleştiriliyordu. Ancak thread'ler kullanılmaya başlandığında bu tür işlemleri 
-    gerçekleştirmek çok kolaylaştı. Thread'ler bağımsız çizelgelendiği için bir thread bloke olduğunda prosesin diğer thread'leri 
-    çalışmaya devam etmektedir. Örneğin:
+    oldukça zor biçimde gerçekleştirilebiliyordu. Ancak thread'ler kullanılmaya başlandığında bu tür işlemleri gerçekleştirmek 
+    çok kolaylaştı. Thread'ler bağımsız çizelgelendiği için bir thread bloke olduğunda prosesin diğer thread'leri çalışmaya devam 
+    etmektedir. Örneğin:
 
     Ana thread:
 
     for (;;) {
         ch = getchar();
-        proc(ch);
+        karakteri_isle(ch);
     }
 
     Diğer thread:
 
     for (;;) {
-        <saati bas>
+        saati_bas();
+        sleep(1);
     }
 
     2) Thread'ler bir işi hızlandırmak için sıkça kullanılmaktadır. Bir işin tek bir akışa yaptırılmasıyla birden fazla 
-    akışa yaptırılması arasında önemli bir hız farkı olabilmektedir. Örneğin bir satranç programında thread'lerden biri mümkün 
-    hamleleri tespit ederken diğer bir thread bu hamleleri analiz ediyor olabilir. Tek bir CPU'nun bulunduğu durumda da thread'ler 
-    prosesin toplam CPU zamanının artırılmasını sağlayabilmektedir. (Örneğin tek bir işlemci bulunuyor olsun. Bizim dışımızda 
-    sistemde 10 thread çalışıyor olsun. Biz prosesimizde tek thread oluşturursak (default durum) 1 / 11 CPU zamanı elde ederiz. 
+    akışa yaptırılması arasında hız farkı oluşabilmektedir. Örneğin bir satranç programında thread'lerden biri mümkün 
+    hamleleri tespit ederken diğer bir thread bu hamleleri analiz ediyor olabilir. Peki tek CPU'ya sahip bir sistemde de 
+    thread'ler biz hızlandırma sağlat mı? İşte tek bir CPU'nun bulunduğu durumda da thread'ler prosesin toplam CPU zamanının 
+    artırılmasını sağlayabilmektedir. (Örneğin sistemimizde tek bir CPU bulunuyor olsun ve bizim dışımızda sistemde 10 thread 
+    çalışıyor olsun. Biz prosesimizde tek thread oluşturursak (varsayılan durum) kabaca 1 / 11 CPU zamanı elde ederiz. 
     İki thread oluştursak 2 / 12 CPU zamanı elde ederiz. Üç thread oluştursak 3 / 13 CPU zamanı elde ederiz. Bir kesrin pay 
-    ve paydasına aynı sayı eklendiğinde kesrin büyüdüğüne dikkat ediniz.)
+    ve paydasına aynı sayı eklendiğinde kesrin büyüdüğüne dikkat ediniz. Ancak bir işi birden fazla thread'e yaptırırken 
+    o thread'lerin koordineli bir biçimde çalışması gerekebilmektedir. Bu da ileride ele alacağımız senkronizasyon mekanizmalarıyla
+    sağlanmaktadır. 
 
     3) Bir programın çeşitli parçalarının çok işlemcili ya da çok çekirdekli makinelerde eş zamanlı biçimde çalıştırılmasına
-    "paralel programlama" denilmektedir. Paralel programlama yapabilmek için programcının thread'leri kullanması ve thread'leri 
-    farklı işlemcilere ya da çekirdeklere ataması gerekmektedir.
+    "paralel programlama (parallel programming" denilmektedir. Paralel programlama yapabilmek için programcının thread'leri 
+    kullanması ve thread'leri arklı işlemcilere ya da çekirdeklere ataması gerekmektedir. Yani thread'ler paralel programlama 
+    etkinlikleri için kullanılmak zorunda olan varlıklardır.
 
     4) Thread'ler bazı durumlarda mutlak zorunlu olmasa da tasarımı kolaylaştırmak için ve sistemi ölçeklenebilir (scalable) 
-    hale getirmek için kullanılabilmektedir.
+    hale getirmek için de kullanılabilmektedir. Örneğin bir işi bir thread'e devrederek diğer thread'in tasarımını kolaylaştırabiliriz. 
 
     5) Thread'ler bazı durumlarda zorunlu olarak da kullanılabilmektedir. Örneğin GUI programlama modelinde bir mesajın 
-    işlenmesi uzun süre aldığında bu durumda mecburen thread'ler kullanılmaktadır.
+    işlenmesi için uzun bir süre gerekiyorsa bu durumda mecburen thread'ler kullanılmaktadır. Thread'ler yokken bu tür 
+    işlemleri yapmak çok zordu.
 ---------------------------------------------------------------------------------------------------------------------------*/
 
 /*---------------------------------------------------------------------------------------------------------------------------
-    Programın akışına ilişkin birkaç terim bazen birbirleriyle karıştırılmaktadır. (Yine de bilgisayar bilimlerindeki terimlerin 
-    çoğu farklı konularda farklı anlamlarda kullanılabilmektedir.)
+    Programın akışına ilişkin birkaç terim bazen birbirleriyle karıştırılmaktadır. Bu terimlerin ne anlam ifade ettiğine 
+    kısaca değinelim.
 
     Concurrent Computing: Bu terim genel bir şemsiye terimdir. Birden fazla akışın söz konusu olabildiği tüm durumlar için 
     kullanılabilmektedir.
 
     Multithreading (ya da Multithreaded) Programming: Bir işin birden fazla thread ile gerçekleştirilmesine yönelik uygulamalar 
-    için bu terim kullanılmaktadır.
+    için bu terim kullanılmaktadır.Tabii "multithreading programalama" "concurrent programlama" şemsiyesinin altında 
+    bir kavramı ifade etmektedir. 
 
     Reentrancy: Bu terim de genellikle fonksiyon akışının içi içe geçebilmesini belirtmektedir. Örneğin bir fonksiyonun 
-    "reentrant" olması demek fonksiyon çalışırken yeniden aynı fonksiyonun çalıştırılması demektir. Reentrancy "özyineleme 
-    (recursion)" demek değildir. Özyinelemede tek bir akış vardır. Fakat örneğin iki thread'in aynı fonksiyona girmesi 
-    durumunda bir "reentrancy" durumu oluşur. Ya da örneğin bir mikro denetleyici sistemde akış bir fonksiyon üzerinde 
-    ilerlerken bir kesme oluştuğunda kesme kodu yeniden aynı fonksiyonu çağırırsa burada da bir "reentrancy" durumu söz
-     konusu olur. UNIX/Linux sistemlerinde de hiç thread kullanmamış olsak da "sinyal (signal)" mekanizması bir "reentrancy" 
-     durumu oluşturabilmektedir.
+    "reentrant" olması demek fonksiyon çalışırken yeniden aynı fonksiyonun çalıştırılabilmesi demektir. Reentrancy "özyineleme 
+    (recursion)" demek değildir. Özyinelemede tek bir akış vardır. O akış aynı kodu defalarca açlıştırabilmektedir. Fakat 
+    örneğin iki thread'in aynı fonksiyona girmesi durumunda bir "reentrancy" durumu oluşur. Reentrancy therad'lerle 
+    oluşturulabileceği gibi "kesme (interrupt)", "sinyal (signal)" gibi mekanizmalarla da oluşturulabilmektedir. Örneğin 
+    bir mikro denetleyici sistemde akış bir fonksiyon üzerinde ilerlerken bir kesme oluştuğunda kesme kodu (interrupt handler) 
+    yeniden aynı fonksiyonu çağırırsa burada da bir "reentrancy" durumu söz konusu olur. UNIX/Linux sistemlerinde de hiç 
+    thread kullanmamış olsak bile "sinyal (signal)" mekanizması bir "reentrancy" durumu oluşturabilmektedir.
 
-    Parallel Programming: Aynı makinede bir prosesin çeşitli thread'lerinin farklı CPU ya da çekirdeklerde eş zamanlı 
-    çalıştırılma gayretine paralel programlama denilmektedir.
+    Parallel Programming: Aynı makinede bir prosesin çeşitli thread'lerinin farklı CPU ya da çekirdeklerde eş zamanlı biçimde
+    çalıştırılması anlamına gelmektedir. Buradaki parallellik "programın farklı thread'lerinin farklı CPU'larda aynı anda 
+    çalıştırılmasını" belirtmektedir. 
 
-    Distributed Computing: Bir işin farklı bilgisayarlarda eş zamanlı bir biçimde ele alınmasına ilişkin bir terimdir. Paralel 
-    programlamaya benzemektedir. Ancak paralel programlama "aynı makinede" yürütülen bir faaliyetken "distributed computing" 
-    işlerin farklı makinelerde koordineli bir biçimde gerçekleştirilmesi anlamına gelmektedir. 
----------------------------------------------------------------------------------------------------------------------------*/
+    Distributed Computing: Bir işin farklı bilgisayarlarda eş zamanlı bir biçimde yaptırılmasına ilişkin bir terimdir. 
+    Paralel programlamaya benzemektedir. Ancak paralel programlama "aynı makinede" yürütülen bir faaliyetken "dağıtık 
+    programlama" işlerin farklı makinelerde koordineli bir biçimde gerçekleştirilmesi anlamına gelmektedir. 
 
-/*---------------------------------------------------------------------------------------------------------------------------
-                                                50. Ders 06/05/2023 - Cumartesi
+    Coroutine'ler: Coroutine'ler özellikle son yıllarda pek çok programlama dilinin sentaksına ve temel kütüphanelerine 
+    girmiş olan bir konudur. Bu kavram aysnc/await kalıbı olarak da ifade edilebilmektedir. Coroutine kavramı temel olarak 
+    bir fonksiyonun çalışmasına ara verilip devam ettrilmesini sağlayan fonsiyona birden fazla yerden girişi ve çıkışı 
+    mümkün hale getiren bir mekanizmayı belirtmektedir. Coroutine'ler tipik olarak "cooperative multitask" bir çalışma 
+    sistei oluşturmaktadır. Bu mekanizmada bir thread akışı içerisinde bir olay döngüsü (event loop) oluşturularak bir fonksiyon 
+    bloke olduğunda akışın başka bir fonksiyondan devam etmesi sağlanmaktadır. Tipik olarak "asenkron IO" işlemlerinin 
+    pratik bir biçimde gerçekleştirilmesi amacıyla kullanılmaktadır. 
 ---------------------------------------------------------------------------------------------------------------------------*/
 
 /*---------------------------------------------------------------------------------------------------------------------------
     Thread işlemleri işletim sistemlerinde aslında birtakım sistem fonksiyonlarıyla gerçekleştirilmektedir. Örneğin Linux 
     sistemlerinde thread yaratan sys_clone isimli bir sistem fonksiyonu bulunmaktadır. Ancak daha önce de ifade ettiğimiz 
-    gibi sistem fonksiyonları taşınabilir değildir ve sistem fonksiyonları genellikle düşük seviyeli fonksiyonlardır. Yani 
-    bunların kullanılmaları zordur. Thread'ler UNIX/Linux sistemlerine ilk sokulduğunda farklı thread kütüphaneleri oluşturulmuştu. 
-    Programcılar bu kütüphanelerden birini kullanıyorlardı. Ancak 90'lı yılların ortalarında thread kütüphanesi "Realtime 
-    Extensions" başlığı altında POSIX standartlarına eklenmiştir. POSIX tarafından desteklenen bu thread kütüphanesine "POSIX 
-    Thread Kütüphanesi" ya da kısaca "pthread" kütüphanesi denilmektedir. POSIX thread kütüphanesinin içerisindeki bütün 
-    fonksiyonların isimleri pthread_xxx biçiminde "pthread_" öneki ile başlatılmış durumdadır. POSIX thread kütüphanesi 
-    "libpthread.so" ve "libpthread.a" isimli kütüphaneler biçiminde oluşturulmuştur. Bu kütüphaneleri kullanırken derleme 
-    sırasında "-lpthread" seçeneğinin bulundurulması gerekmektedir. Bu seçenek link aşamasında POSIX thread kütüphanesinin 
-    linker tarafından işleme sokulacağını belirtmektedir. Diğer programlama dillerindeki thread kütüphaneleri de UNIX/Linux 
-    sistemlerinde pthread kütüphanesi kullanılarak gerçekleştirilmiştir. Yani bu anlamda pthread kütüphanesi "taban (base)" 
-    bir kütüphanedir. (Örneğin C++11 ile birlikte C++'a bir thread kütüphanesi eklenmiştir. Bu kütüphanenin UNIX/Linux 
-    sistemlerindeki gerçekleştirimi pthread kütüphanesi kullanılarak yapılmıştır. Tabii C++'ın thread kütüphanesi C++'ın 
-    standart kütüphanesinin bir parçasıdır. Dolayısıyla "cross platform" özelliği vardır. Yani örneğin aynı kütüphane Windows 
-    sistemlerinde Windows API fonksiyonları kullanılarak gerçekleştirilmiş durumdadır.) Benzer biçimde C11 ile birlikte C'ye 
-    de isteğe bağlı (optional) minimalist bir thread kütüphanesi eklenmiştir. Mevcut C derleyicileri artık yavaş yavaş bu 
-    thread kütüphanesini de desteklemeye başlamıştır.
+    gibi sistem fonksiyonları taşınabilir değildir ve sistem fonksiyonları alçak seviyeli fonksiyonlardır. Yani bunların 
+    kullanımları zordur. Thread'ler UNIX/Linux sistemlerine ilk sokulduğunda yüksek seviyeli farklı thread kütüphaneleri 
+    oluşturulmuştu. Programcılar bu kütüphanelerden birini seçip kullanıyordu. Ancak 90'lı yılların ortalarında thread 
+    kütüphanesi "Realtime Extensions" başlığı altında POSIX standartlarına eklendi. POSIX tarafından desteklenen bu thread 
+    kütüphanesine "POSIX Thread Kütüphanesi" ya da kısaca "pthread" kütüphanesi denilmektedir. 
+    
+    POSIX thread kütüphanesinin içerisindeki bütün fonksiyonların isimleri pthread_xxx biçiminde "pthread_" öneki ile başlatılmış 
+    durumdadır. Bir süre önceye kadar Linux sistemlerinde POSIX thread kütüphanesi "libpthread.so" ve "libpthread.a" isimli 
+    dosyaları içerisinde bulunuyordu. Bu kütüphaneleri kullanırken derleme sırasında "-lpthread" seçeneğinin bulundurulması 
+    gerekiyordu. Ancak "glibc" kütüphanesinin 2.34 versiyonuyla birlikte artık threda kütüphanesi ana "libc" kütüphanesi 
+    içerisine taşınmıştır. Dolayısıyla derleme işleminde artık "-lpthread" seçeneğinin kullanılmasına gerek yoktur. 
+
+    Diğer programlama dillerindeki thread kütüphaneleri de UNIX/Linux sistemlerinde pthread kütüphanesi kullanılarak 
+    gerçekleştirilmiştir. Yani bu anlamda pthread kütüphanesi "taban (base)" bir kütüphanedir. (Örneğin C++11 ile birlikte 
+    C++'a bir thread kütüphanesi eklenmiştir. Bu kütüphanenin UNIX/Linux sistemlerindeki gerçekleştirimi pthread kütüphanesi 
+    kullanılarak yapılmıştır. Tabii C++'ın thread kütüphanesi C++'ın standart kütüphanesinin bir parçasını oluşturmaktadır. 
+    Dolayısıyla "cross-platform" özelliğine sahiptir . Yani örneğin aynı kütüphane Windows sistemlerinde Windows API 
+    fonksiyonları kullanılarak gerçekleştirilmiş durumdadır.) Benzer biçimde C11 ile birlikte C'ye de isteğe bağlı (optional) 
+    minimalist bir thread kütüphanesi eklenmiştir. Mevcut C derleyicileri artık yavaş yavaş bu thread kütüphanesini de 
+    desteklemeye başlamıştır. Aynı durum C#, Java ve Rust gibi programlama dillerinin temel kütüphanelerinde de benzerdir. 
+    Bu dillerin kütüphanelerindekşi thread işlemleri UNIX/Linux sistemlerinde pthread kütüphanesi kullanılarak gerçekleştirilmiştir. 
+    
+    ┌────────┐   ┌────────┐   ┌────────┐
+    │   C    │   │  C++   │   │  Rust  │
+    └───┬────┘   └───┬────┘   └───┬────┘
+        │            │            │
+        └────────────┼────────────┘
+                    ▼
+            ┌─────────────────┐
+            │     pthread     │
+            └────────┬────────┘
+                     │              Kullanıcı modu
+    ─────────────────┼──────────────────────────────
+                     │              Çekirdek modu
+                     ▼
+            ┌─────────────────┐
+            │    sys_clone    │
+            └─────────────────┘
+    
+    
+    Tabii biz kursumuzda UNIX/Linux sistemleri için taban kütüphane olan pthread kütüphanesini kullanacağız.
 ---------------------------------------------------------------------------------------------------------------------------*/
 
 /*---------------------------------------------------------------------------------------------------------------------------
-    Thread'ler aynı prosesin bağımsız çizelgelenen farklı akışlarıdır. Bir işi iki thread'e yaptırmakla iki prosese yaptırmak 
-    arasında şu önemli farklılıklar vardır:
+    Thread'ler aynı prosesin bağımsız çizelgelenen farklı akışlarıdır. Bir işi iki thread'e yaptırmakla fork ile iki prosese 
+    yaptırmak arasında şu önemli farklılıklar vardır:
 
-    - Prosesin thread'leri aynı bellek alanını kullanmaktadır. Yani örneğin bir thread bir global değişkene bir şey yazsa 
-    diğer thread bunu görmektedir. Oysa proseslerin bellek alanları tamamen izole edilmiştir. Proseslerarasındaki haberleşme 
-    maliyeti yüksektir ve proseslerarası haberleşme kodu daha karmaşık hale getirmektedir. Halbuki thread'ler global değişkenler 
-    yoluyla ya da heap yoluyla çok daha az maliyetle haberleşebilmektedir.
+    - Prosesin thread'leri aynı sanal bellek alanını kullanmaktadır. Yani örneğin bir thread bir global değişkene bir şey yazsa 
+    diğer thread bunu görür. Oysa proseslerin bellek alanları tamamen izole edilmiştir. Prosesler arasındaki haberleşme maliyeti 
+    yüksektir ve proseslerarası haberleşme, kodu daha karmaşık hale getirmektedir. Halbuki thread'ler global değişkenler yoluyla 
+    ya da heap yoluyla çok daha az maliyetle haberleşebilmektedir.
 
     - Thread'lerin yaratılması ve yok edilmesi proseslere göre daha hızlıdır. Çünkü bir proses yaratılırken arka planda prosese 
     özgü pek çok yaratım işlemleri de yapılmaktadır.
@@ -8013,31 +8056,37 @@ void exit_sys(const char *msg)
     - Thread'ler proseslere göre daha az sistem kaynağı harcama eğilimindedir. Yani bir prosesin yaratılması sırasında harcanan 
     sistem kaynağı bir thread'in yaratılması sırasında harcanan sistem kaynağından daha yüksektir.
 
-    Proses kavramı çalışmakta olan programın tüm bilgilerini belirtmektedir. Thread ise yalnızca bir akış belirtmektedir. Örneğin:
+    Proses kavramı çalışmakta olan programın tüm bilgilerini içermektedir. Thread ise yalnızca bir akış belirtmektedir. Örneğin:
 
-    - Thread'lerin gerçek ve etkin kullanıcı ID'leri ve grup ID'leri yoktur. Proseslerin vardır. Yani bir prosesin tüm thread'leri 
+    - Thread'lerin gerçek ve etkin kullanıcı ID'leri ve grup ID'leri yoktur, proseslerin vardır. Yani bir prosesin tüm thread'leri 
     aynı kullanıcı ve grup ID'sine sahiptir.
 
-    - Thread'lerin çalışma dizinleri, çevre değişkenleri yoktur. Proseslerin vardır. Örneğin biz bir proseste chdir POSIX 
-    fonksiyonu ile çalışma dizinini (current working directory) değiştirdiğimizde tüm thread'ler bunu değiştirmiş oluruz.
+    - Thread'lerin çalışma dizinleri, çevre değişkenleri yoktur, proseslerin vardır. Örneğin biz bir proseste chdir POSIX 
+    fonksiyonu ile çalışma dizinini (current working directory) değiştirdiğimizde tüm thread'ler bundan etkilenmektedir.
 
     - Dosya betimleyici tablosu prosese özgüdür. Dolayısıyla tüm thread'ler aynı dosya betimleyici tablosunu kullanmaktadır.
+    Yani prosesin bir thread'i bir dosya açarsa diğer thread'ler de bu dosyayı açık olarak görmektedir. 
 
-    - Prosesin thread'lerinin proses ID'leri aynıdır.
+    - Prosesin thread'lerinin proses ID'leri aynıdır. Yani getpid fonksiyonunu prosesin hengi thread'inde çağırırsak çağıralım
+    aynı değeri elde ederiz. 
 
-    Ancak UNIX/Linux dünyasında thread'ler arasında bir altlık-üstlük (parent-child) ilişkisi yoktur. Yani bir thread'in hangi 
+    UNIX/Linux dünyasında thread'ler arasında bir altlık-üstlük (parent-child) ilişkisi yoktur. Yani bir thread'in hangi 
     thread tarafından yaratıldığının (istisna bazı durumlar dışında) bir önemi yoktur. Dolayısıyla UNIX/Linux dünyasında 
-    "üst thread (parent thread)" ve "alt thread (child thread)" biçiminde kavramlar yoktur.
+    "üst thread (parent thread)" ve "alt thread (child thread)" biçiminde kavramlar da yoktur. Bir thread prosesin prosesin 
+    ana thread'i tarafından yaratılmak zorunda değildir. Prosesin herhangi bir thread'i başka bir thread'i yaratabilir. 
 ---------------------------------------------------------------------------------------------------------------------------*/
 
 /*---------------------------------------------------------------------------------------------------------------------------
-    Proses çalışmaya tek bir thread ile başlamaktadır. Diğer thread'ler programcı tarafından yaratılmaktadır. Bir thread 
-    yaratılırken thread akışının başlatılacağı bir fonksiyon da belirtilmektedir. Nasıl programın ana thread'i yani akışı main 
-    fonksiyonundan başlıyorsa bizim yarattığımız thread'in akışı da bizim belirttiğimiz bir fonksiyondan başlatılmaktadır. 
-    Örneğin biz bir thread yaratmış olalım ve thread'imizin akışı da foo fonksiyonundan başlatılmış olsun:
+    Yukarıda de belirttiğimiz gibi proses çalışmaya tek bir thread ile başlamaktadır. Diğer thread'ler programcı tarafından 
+    yaratılmaktadır. Bir thread yaratılırken thread akışının başlatılacağı bir fonksiyon da belirtilmektedir. Nasıl programın 
+    ana thread'i yani ana akışı main fonksiyonundan başlıyorsa, bizim yarattığımız thread'in akışı da bizim belirlediğimiz 
+    bir fonksiyondan başlatılmaktadır. Yani thread'ler yaratılırken "thread akışı şu fonksiyondan başlatılsın" biçiminde 
+    bir fonksiyon da belirtilmektedir. Örneğin biz bir thread yaratmış olalım ve thread'imizin akışı da foo fonksiyonundan 
+    başlatılmış olsun:
 
     int main(void)
     {
+        <yeni bir thread yaratılıyor ve thread akışı foo fonksiyonundan başlatılıyor>
         ...
     }
     ...
@@ -8048,8 +8097,8 @@ void exit_sys(const char *msg)
     ...
 
     Burada bir akış main fonksiyonundan ilerlerken diğer akış bağımsız olarak foo fonksiyonundan itibaren ilerleyecektir. 
-    Bu iki akış aynı programın içerisindedir. Dolayısıyla bu akışlardan biri bir global değişkeni değiştirse diğeri de onu 
-    değişmiş görecektir. Şimdi bu durumu aşağıdaki durum ile kıyaslayınız:
+    Bu iki akış aynı programın içerisindedir. Dolayısıyla bu akışlardan biri bir global değişkeni değiştirdiğide diğeri de 
+    onu değişmiş görecektir. Şimdi bu durumu aşağıdaki durum ile kıyaslayınız:
 
     int main(void)
     {
@@ -8066,20 +8115,21 @@ void exit_sys(const char *msg)
         ...
     }
 
-    Biz burada benzer işlemi fork ile yapmaya çalıştık. Ancak fork yaptığımızda biz maliyetli bir biçimde yeni bir proses yarattık. 
-    Bu prosesin bilgileri üst prosesten alınmaktadır. Ayrıca yarattığımız alt proses ayrı bir bellek alanına sahiptir. Dolayısıyla
-    örneğin aynı global değişkenleri kendi aralarında paylaşmamaktadır. Örneğin biz alt proseste dosya açsak üst proses bunu 
-    görmeyecektir. Halbuki thread'ler aynı prosesin akışlarıdır. Prosesin bir thread'i bir dosya açsa diğer thread'i onu açık 
-    olarak görmektedir. Proseslerle thread'ler akış bakımından benzemektedir. Her iki durumda da farklı akış oluşturulmaktadır. 
-    Thread'lere ilk zamanlar bu benzerlikten hareketle "lightweight (hafif siklet) proses" de denilmektedir.
+    Biz burada benzer işlemi fork ile yapmaya çalıştık. Ancak fork yaptığımızda biz daha maliyetli bir biçimde yeni bir proses 
+    yarattık. Bu prosesin bilgileri üst prosesten alınmaktadır. Ayrıca yarattığımız alt proses ayrı bir bellek alanına sahiptir. 
+    Dolayısıyla örneğin aynı global değişkenleri kendi aralarında paylaşmamaktadır. Örneğin biz alt proseste dosya açsak üst 
+    proses bunu görmeyecektir. Halbuki thread'ler aynı prosesin akışlarıdır. Prosesin bir thread'i bir dosya açsa diğer thread'i 
+    onu açık olarak görmektedir. Proseslerle thread'ler yalnızca akış bakımından birbirine benzemektedir. Her iki durumda da 
+    farklı akış oluşturulmaktadır. Thread'lere ilk zamanlar özellikle Linux sistemlerinde bu benzerlikten hareketle "lightweight 
+    (hafif siklet) proses" de deniliyordu. Artık bu kavram kullanılmamaktadır. 
 ---------------------------------------------------------------------------------------------------------------------------*/
 
 /*---------------------------------------------------------------------------------------------------------------------------
-    Her ne kadar prosesin thread'leri aynı bellek alanını kullanıyorsa da "stack" konusunda bu durum geçerli değildir. Thread'lerin 
-    stack'leri birbirinden ayrılmıştır. Başka bir deyişle bir thread yaratıldığında o thread için ayrı bir stack yaratılmaktadır. 
-    Yerel değişkenlerin ve parametre değişkenlerinin stack'te yaratıldığını anımsayınız. Thread'lerin stack'leri birbirinden 
-    ayrıldığı için farklı thread akışları aynı fonksiyon üzerinde ilerlese bile aynı yerel değişkenleri görmemektedir. Yerel 
-    değişkenlerin her thread için ayrı bir kopyası oluşturulmaktadır. Örneğin:
+    Her ne kadar prosesin thread'leri aynı bellek alanını kullanıyorsa da "stack" konusunda bu durum geçerli değildir. 
+    Thread'lerin stack'leri birbirinden ayrılmıştır. Başka bir deyişle bir thread yaratıldığında o thread için ayrı bir stack 
+    yaratılmaktadır. Yerel değişkenlerin ve parametre değişkenlerinin stack'te yaratıldığını anımsayınız. Thread'lerin stack'leri 
+    birbirinden ayrıldığı için farklı thread akışları aynı fonksiyon üzerinde ilerlese bile aynı yerel değişkenleri görmemektedir. 
+    Yerel değişkenlerin her thread için ayrı bir kopyası oluşturulmaktadır. Örneğin:
 
     int g_x;
 
@@ -8112,56 +8162,70 @@ void exit_sys(const char *msg)
         ...
     }
 
-    Burada iki thread foo üzerinde ilerlerken aslında yerel değişken olan a'nın kendi kopyaları üzerinde işlem yapmaktadır. 
-    Yani bir thread buradaki yerel "a" değişkenini değiştirdiğinde diğer thread bu değişikliği görmez. Başka bir deyişle her 
-    thread'in kendine özgü farklı bir "a" değişkeni vardır. Bu durumun teknik açıklaması şöyledir: Yerel değişkenler stack'te 
-    yaratılmaktadır. Thread'lerin de stack'leri birbirinden ayrıldığı için bu "a" değişkeni hangi thread akışı o fonksiyonu 
-    çağırmışsa onun stack'inde yaratılmaktadır.
+    Burada iki thread foo üzerinde ilerlerken aslında yerel değişken olan a'nın o thread'e özgü kopyaları üzerinde işlem 
+    yapmaktadır. Yani bir thread buradaki yerel a değişkenini değiştirdiğinde diğer thread bu değişikliği görmez. Başka 
+    bir deyişle her thread'in kendine özgü farklı bir a değişkeni vardır. Bu durumun teknik açıklaması şöyledir: Yerel 
+    değişkenler stack'te yaratılmaktadır. Thread'lerin de stack'leri birbirinden ayrıldığı için bu a değişkeni hangi 
+    thread akışı o fonksiyonu çağırmışsa onun stack'inde yaratılmaktadır. Dolayısıyla her thread yerel değişkenlerin 
+    kendine özgü bir kopyasını kullanmaktadır. 
 
-    Ancak prosesin bütün thread'leri aynı ".data" ve ".bss" ve "heap" alanını kullanmaktadır. Bu nedenle thread'lerden biri 
-    yukarıdaki örnekte "++g_x" global değişkenini artırdığında diğeri onu artırılmış olarak görecektir. Anımsanacağı gibi 
-    fonksiyonların static yerel değişkenleri stack'te yaratılmamaktadır. Static yerel değişkenlere eğer ilk değer verilmişse 
-    bunlar ".data" alanında, ilk değer verilmemişse ".bss" alanında yaratılmaktadır. Dolayısıyla örneğin bir thread static 
-    yerel yerel değişkeni değiştirirse diğer thread onu değişmiş olarak görmektedir.
+    Ancak prosesin bütün thread'leri aynı ".data" ve ".bss" ve aynı "heap" alanını kullanmaktadır. Bu nedenle thread'lerden 
+    biri yukarıdaki örnekte "++g_x" global değişkenini artırdığında diğeri onu artırılmış olarak görecektir. Anımsanacağı 
+    gibi fonksiyonların static yerel değişkenleri stack'te yaratılmamaktadır. Static yerel değişkenlere eğer ilk değer 
+    verilmişse bunlar ".data" alanında, ilk değer verilmemişse ".bss" alanında yaratılmaktadır. Dolayısıyla örneğin bir 
+    thread static yerel yerel bir değişkeni değiştirirse diğer thread onu değişmiş olarak görmektedir. Yani static 
+    yerel değişkenlerin tıpkı global değişkenler gibi tek bir kopyası vardır, thread başına farklı kopyaları yoktur. 
+
+    Fonksiyonların parametre değişkenlerini de thread'e özgü kopyaları oluşturulmaktadır. Fonksiyonların parametre değişkenleri
+    kullanılan ABI'ye (Application Binary Interface) bağlı olarak stack'ye ya da doğrudan yazmaçlarda oluşturulmaktadır. 
+    Her iki durumda da tıpkı yerel değişkenler gibi parametre değişkenlerinin de her thread için ayrı bir kopyası oluşturulmaktadır.
 
     İşletim sistemlerinde yaratılan bir thread'in default stack büyüklüğü sistemden sisteme değişebilmektedir. Örneğin Linux 
-    sistemlerinde thread'ler default olarak 8 MB stack ile yaratılmaktadır. Ancak thread'ler yaratılırken programcı isterse 
-    stack büyüklüğünü kendisi de belirleyebilmektedir.
+    sistemlerinde thread'ler varsayılan durumda 8 MB stack ile yaratılmaktadır. Ancak ileride de göreceğimiz gibi thread'ler 
+    yaratılırken programcı isterse stack büyüklüğünü kendisi de belirleyebilmektedir.
+
+    Heap alanı prosese özgü bir alandır. Dolayısıyla tıpkı ".data" ve ".bss" alanlarında olduğu gibi heap alanı da thread'ler 
+    tarafından ortak kullanılmaktadır. Yani örneğin biz bir prosesin farklı thread'lerinde malloc ile tahsisat yapmış olsak
+    aynı heap'ten tahsisat yapmış oluruz. Thread'leirn ayrı heap'leri yoktur. Prosesin heap alanı bir tanedir ve prosese 
+    özgüdür.
 ---------------------------------------------------------------------------------------------------------------------------*/
 
 /*---------------------------------------------------------------------------------------------------------------------------
-    Thread'lerin errno değişkenleri birbirinden farklıdır. Yani her thread'in ayrı bir errno değişkeni vardır. Örneğin biz 
-    bir thread'te bir POSIX fonksiyonu çağırsak o POSIX fonksiyonu başarısız olsa o thread'in errno değişkeni set edilir. 
-    Diğer thread'lerin errno değişkenleri bundan etkilenmez. perror fonksiyonu da kendi thread'inin errno değişkenini kullanmaktadır. 
-    Yani biz perror fonksiyonu ile hata mesajını stderr dosyasına yazdırmak istersek perror o thread'in errno değişkeninin 
-    değerine başvurarak yazıyı oluşturacaktır.
+    UNIX/Linux sistemlerinde thread'lerin errno değişkenleri birbirinden farklıdır. Yani her thread'in ayrı bir errno değişkeni 
+    vardır. Örneğin biz bir thread'te bir POSIX fonksiyonu çağırsak ve o POSIX fonksiyonu başarısız olsa o thread'in errno 
+    değişkeni set edilir, diğer thread'lerin errno değişkenleri bundan etkilenmez. perror fonksiyonu da kendi thread'inin 
+    errno değişkenini kullanmaktadır. Yani biz perror fonksiyonu ile hata mesajını stderr dosyasına yazdırmak istersek perror 
+    o thread'in errno değişkeninin değerine başvurarak yazıyı oluşturacaktır. Eğer böyle olmasaydı çok thread'li programlarda
+    hata kontrolleri çok zor yapılabilirdi.
 ---------------------------------------------------------------------------------------------------------------------------*/
 
 /*---------------------------------------------------------------------------------------------------------------------------
     POSIX thread kütüphanesini incelemeden önce kütüphanedeki bazı ortak özelliklerin üzerinde durmak istiyoruz:
 
-    - Yukarıda da belirttiğimiz gibi kütüphanedeki bütün fonksiyonların isimleri "pthread_" öneki ile başlatılmıştır.
+    - Yukarıda da belirttiğimiz gibi kütüphanedeki bütün fonksiyonların isimleri "pthread_" öneki ile başlatılmıştır. Örneğin
+    pthread_create, pthread_join, pthread_cancel gibi. 
 
     - Kütüphanedeki fonksiyonların büyük bölümünün geri dönüş değeri int türdendir. Bu fonksiyonlar başarı durumunda 0 değerine,
     başarısızlık durumunda bizzat errno değerinin kendisine geri dönmektedir. Bu fonksiyonlar errno değişkenini set etmemektedir. 
     Başarısızlık durumunda errno değerinin kendisine geri dönmektedir. Bu durumda başarı kontrolünün yapılması ve hata mesajlarının 
-    yazdırılması şöyle yapılabilir:
+    yazdırılması tipik olarak şöyle yapılmaktadır:
 
     int result;
-    ...
+    /* ... */
+
     if ((result = pthread_xxx(...)) != 0) {
         fprintf(stderr, "pthread_xxx: %s\n", strerror(result));
         exit(EXIT_FAILURE);
     }
 
-    Görüldüğü gibi burada perror fonksiyonu kullanılmamıştır. Çünkü perror fonksiyonu errno değerinin yazısını yazdırmaktadır. Halbuki
-    pthread fonksiyonları errno değerini set etmemekte, bizzat errno değerinin kendisiyle geri dönmektedir. strerror fonksiyonunun 
-    bir errno numarası için hata yazısını verdiğini anımsayınız. Tabii biz yine bir sarma fonksiyon kullanabiliriz:
+    Görüldüğü gibi burada perror fonksiyonu kullanılmamıştır. Çünkü perror fonksiyonu errno değişkeninin değerinin yazısını 
+    yazdırmaktadır. Halbuki pthread fonksiyonları thread'in errno değişkenini set etmemekte, bizzat errno değerinin kendisiyle 
+    geri dönmektedir. strerror fonksiyonunun bir errno numarası için hata yazısını verdiğini anımsayınız. Tabii biz bu işlem 
+    için bir sarma fonksiyon kullanabiliriz:
 
-    void exit_sys_errno(const char *msg, int eno)
+    void exit_errno(const char *msg, int eno)
     {
         fprintf(stderr, "%s: %s\n", msg, strerror(eno));
-
         exit(EXIT_FAILURE);
     }
 
@@ -8170,22 +8234,22 @@ void exit_sys(const char *msg)
     int result;
     ...
     if ((result = pthread_xxx(...)) != 0)
-        exit_sys_errno("pthread_xxx", result);
+        exit_errno("pthread_xxx", result);
 
-    errno ismi bazı sistemlerde bir değişken değil makro olduğu için errno isminde bir değişken tanımlamayınız.
+    errno ismi bazı sistemlerde bir değişken değil makro olduğu için errno isminde bir değişken tanımlamayınız. Bu yüzden yukarıdaki
+    exit_errno fonksiyonunun parametre değişkenine errno ismini vermediğimize dikkat ediniz.  
 
     - Bütün POSIX thread fonksiyonlarının prototipleri <pthread.h> dosyası içerisindedir. Dolayısıyla thread işlemleri yapacaksak 
-    bizim bu dosyayı include etmemiz gerekmektedir:
+    bu dosyayı include etmeliyiz:
 
     #include <pthread.h>
 
-    - Thread kullanan programları derlerken link aşaması için "-lpthread" komut satırı argümanını kullanmayı unutmayınız. Örneğin:
+    - Eski sistemlerde ("glibc" 2.34 öncesi sistemlerde) thread kullanan programları derlerken bağlama aşaması için "-lpthread" 
+    komut satırı argümanının kullanılması gerekmektedir. 
 
     $ gcc -o sample sample.c -lpthread
 
-    gcc ve clang derleyicilerinin ileri versiyonlarında başlık dosyalarındaki pragma direktifleri ile belli bir başlık dosyası 
-    include edildiğinde ilgili kütüphanenin link aşamasına otomatik biçimde sokulması sağlanabilmektedir. Ancak siz her zaman
-    thread'li programları derlerken "-lpthread" seçeneği ile bağlayıcının bu kütüphaneye bakmasını sağlamalısınız.
+    Daha önceden de belirttiğimiz gibi yeni sistemlerde artık bu gereklilik ortadan kalkmıştır.
 ---------------------------------------------------------------------------------------------------------------------------*/
 
 /*---------------------------------------------------------------------------------------------------------------------------
@@ -8193,38 +8257,56 @@ void exit_sys(const char *msg)
 
     #include <pthread.h>
 
-    int pthread_create(pthread_t *thread, const pthread_attr_t *attr, void *(*start_routine)(void *), void *arg);
+    int pthread_create(pthread_t *restrict thread,  const pthread_attr_t *restrict attr,  
+            void *(*start_routine)(void*), void *restrict arg);
 
-    Fonksiyonun birinci parametresi thread'in ID değerinin yerleştirileceği nesnenin adresini almaktadır. Nasıl proseslerin 
-    ID değerleri varsa thread'lerin de ID değerleri vardır. Proseslerin ID değerleri o anda sistem genelinde tektir (unique). 
-    Ancak thread'lerin ID değerleri sistem genelinde tek olmak zorunda değildir. Fakat proses içerisinde tektir. Yani farklı 
-    proseslerin yarattığı thread'lerin ID değerleri aynı olabilir, ancak aynı prosesin thread'lerinin ID değerleri farklı olmak 
-    zorundadır. (Linux sistemlerinde thread'lerin ID değerleri onlar için ayrılan task_struct yapısına ilişkin bir değer olduğu 
-    için sistem genelinde tektir. Ancak POSIX standartlarında bunun bir garantisi yoktur.)
-
+    Fonksiyonun birinci parametresi thread'in ID değerinin yerleştirileceği pthread_t türünden nesnenin adresini almaktadır. 
+    Nasıl proseslerin ID değerleri varsa thread'lerin de ID değerleri vardır. Proseslerin ID değerleri o anda sistem genelinde 
+    tek olan (unique) değerlerdir. Ancak thread'lerin ID değerleri sistem genelinde tek olmak zorunda değildir. Fakat proses 
+    içerisinde tektir. Yani farklı proseslerin yarattığı thread'lerin ID değerleri aynı olabilir, ancak aynı prosesin 
+    thread'lerinin ID değerleri farklı olmak zorundadır. 
     pthread_t türü <thread.h> ve <sys/types.h> dosyaları içerisinde typedef edilmiştir. POSIX standartlarına göre pthread_t türü 
-    "aritmetik bir tür (yani tamsayı türü ya da gerçek sayı türü)" olmak zorunda değildir. Yani bir yapı türünden de olabilir. 
-    Dolayısıyla pthread_t türünden iki nesneyi kendi aralarında karşılaştırmaya çalışmayınız. Linux'ta pthread_t türü 
-    "unsigned long int" olarak typedef edilmiştir.
+    "aritmetik bir tür (yani tamsayı türü ya da gerçek sayı türü)" belirtmek zorunda değildir. Yani bir yapı türü de belirtiyor
+    olabilir. Dolayısıyla pthread_t türünden iki nesneyi kendi aralarında karşılaştırmaya çalışmayınız. Linux'ta pthread_t türü 
+    "unsigned long int" olarak typedef edilmiştir. Linux sistemlerinde thread'lerin ID değerleri pthread kütüphanesi tarafından 
+    her için tahsis edilen pthread isimli yapı nesnesinin adresini belirtmektedir.
 
-    Fonksiyonun ikinci parametresi yaratılacak thread'in bazı özelliklerini belirten pthread_attr_t türünden bir nesnenin adresini 
-    almaktadır. Thread özellikleri konusu ileride ele alınacaktır. Ancak bu parametre NULL adres geçilirse bu durumda thread default
-    özelliklerle yaratılmaktadır. Fonksiyonun üçüncü parametresi thread akışının başlatılacağı fonksiyonun adresini belirtmektedir. 
-    Thread fonksiyonlarının geri dönüş değerleri ve parametresi void * olmak zorundadır. Fonksiyonun son parametresi thread 
-    fonksiyonuna geçirilecek parametreyi belirtmektedir. Böylece aynı thread fonksiyonu farklı bilgilerle başlatılabilmektedir. 
-    Thread'e geçirilecek parametrenin void * türünden olduğuna dikkat ediniz. Çünkü adres bilgisi en genel parametrik bilgi 
-    durumundadır. Tabii programcı bu parametreye bir adres geçirmeyip bir değer de geçirmek isteyebilir. Bu durumda değeri void * 
-    türüne dönüştürmelidir. Fonksiyonun üçüncü parametresiyle belirtilen thread fonksiyonunun geri dönüş değerinin de void * 
-    türünden olduğuna dikkat ediniz. Thread'ler de sonlandığında tıpkı prosesler gibi bir exit kodu oluşturmaktadır. Ancak bu exit 
-    kodu int türden değil void * türündendir. Bu exit kodunun nasıl elde edileceği izleyen paragraflarda ele alınmaktadır.
+    pthread_create fonksiyonun ikinci parametresi yaratılacak thread'in bazı özelliklerini belirten pthread_attr_t türünden 
+    bir nesnenin adresini almaktadır. Thread özellikleri konusu ileride ele alınacaktır. Ancak bu parametre NULL adres geçilirse 
+    bu durumda thread varsayılan özelliklerle yaratılmaktadır. Fonksiyonun üçüncü parametresi thread akışının başlatılacağı 
+    fonksiyonun adresini belirtmektedir. Thread fonksiyonlarının geri dönüş değerleri ve parametresi void * türünden olmak 
+    zorundadır. Fonksiyonun son parametresi thread fonksiyonuna geçirilecek parametreyi belirtmektedir. Böylece aynı thread 
+    fonksiyonu farklı bilgilerle başlatılabilmektedir. Thread fonksiyonuna geçirilecek parametrenin void * türünden olduğuna 
+    dikkat ediniz. Çünkü adres bilgisi en genel parametrik bilgi durumundadır. Tabii programcı bu parametreye bir adres geçirmeyip 
+    bir değer de geçirmek isteyebilir. Bu durumda değeri void * türüne dönüştürmelidir. Fonksiyonun üçüncü parametresiyle 
+    belirtilen thread fonksiyonunun geri dönüş değerinin de void * türünden olduğuna dikkat ediniz. Thread'ler de sonlandığında 
+    tıpkı prosesler gibi bir çıkış kodu oluşturmaktadır. Ancak bu çıkış kodu int türden değil void * türündendir. Bu çıkış 
+    kodunun nasıl elde edileceği izleyen paragraflarda ele alınmaktadır.
 
-    pthread_create fonksiyonu başarı durumunda 0 değerine, başarısızlık durumunda errno değerine geri dönmektedir.
+    pthread_create fonksiyonu başarı durumunda 0 değerine, başarısızlık durumunda errno değerine geri dönmektedir. Tipik bir 
+    yaratım şöyle yapılabilir:
 
-    Bir thread yaratıldığında hemen çalışmaya başlamaktadır. (Örneğin bazı thread kütüphanelerinde önce thread yaratılmakta, sonra 
-    "start" gibi bir fonksiyonla thread çalıştırılmaktadır. Halbuki POSIX kütüphanesinde thread'ler zaten yaratıldığında çalıştırılırlar.)
-    Tabii pthread_create fonksiyonu ile thread yaratıldığında yaratan thread'in mi yoksa yeni yaratılan thread'in mi ilk olarak 
-    CPU'ya atanacağı işletim sisteminin çizelgeleme algoritmasına bağlı olarak değişebilmektedir. POSIX bu konuda herhangi bir 
-    garanti vermemektedir.
+    pthread_t tid;
+    int result;
+    /* ... */
+
+    if ((result = pthread_create(&tid, NULL, thread_proc, NULL)) != 0) 
+        exit_errno("pthread_create", result);
+
+    Burada pthread_create 0 değerine geri dönmemişse balarısız olmuştur, exit_errno fonksiyonu ile geri dönüş değerine 
+    ilişkin errno değeri stderr dosyasına yazdırılıp proses sonlandırılmıştır. exit_erro fonskiyonunu yukarıda vermiştir:
+
+    void exit_errno(const char *msg, int eno)
+    {
+        fprintf(stderr, "%s: %s\n", msg, strerror(eno));
+        exit(EXIT_FAILURE);
+    }
+
+    Bir thread yaratıldığında hemen çalışmaya başlamaktadır. (Örneğin bazı thread kütüphanelerinde önce thread yaratılmakta, 
+    sonra "start" gibi bir fonksiyonla thread çalıştırılmaktadır. Halbuki POSIX kütüphanesinde thread'ler zaten yaratıldığında 
+    hemen çalıştırılırlar.) pthread_create fonksiyonu ile thread yaratıldığında yaratan thread'in mi yoksa yeni yaratılan 
+    thread'in mi ilk olarak CPU'ya atanacağı işletim sisteminin çizelgeleme algoritmasına bağlı olarak değişebilmektedir. 
+    POSIX bu konuda herhangi bir garanti vermemektedir.
 
     Aşağıda thread yaratımına bir örnek verilmiştir. Bir thread'te sleep fonksiyonu kullanıldığında sleep fonksiyonu kendisini 
     çağıran thread'i belirtilen saniye kadar bloke etmektedir.
@@ -8237,7 +8319,7 @@ void exit_sys(const char *msg)
 #include <pthread.h>
 
 void *thread_proc(void *param);
-void exit_sys_errno(const char *msg, int eno);
+void exit_errno(const char *msg, int eno);
 
 int main(void)
 {
@@ -8245,7 +8327,7 @@ int main(void)
     int result;
 
     if ((result = pthread_create(&tid, NULL, thread_proc, NULL)) != 0)
-        exit_sys_errno("pthread_create", result);
+        exit_errno("pthread_create", result);
 
     for (int i = 0; i < 10; ++i) {
         printf("main thread: %d\n", i);
@@ -8265,7 +8347,7 @@ void *thread_proc(void *param)
     return NULL;
 }
 
-void exit_sys_errno(const char *msg, int eno)
+void exit_errno(const char *msg, int eno)
 {
     fprintf(stderr, "%s: %s\n", msg, strerror(eno));
 
@@ -8273,8 +8355,23 @@ void exit_sys_errno(const char *msg, int eno)
 }
 
 /*---------------------------------------------------------------------------------------------------------------------------
-    Thread fonksiyonuna parametre geçebiliriz. Bunun için genellikle programcılar heap'te tahsisat yaparlar. Tahsis edilen 
-    bu alanlar thread fonksiyonunun sonunda free hale getirilebilmektedir.
+    Thread fonksiyonuna parametre geçebiliriz. Geçirdiğimiz parametreye ilişkin adresi thread fonksiyonu içerisinde kullanabiliriz. 
+    Örneğin:
+
+    if ((result = pthread_create(&tid, NULL, thread_proc, "other thread")) != 0) 
+        exit_errno("pthread_create", result);
+
+    Burada yaratılan thread'e "other thread" yazısının başlangıç adresi geçirilmiştir. 
+
+    POSIX standartlarına göre prosesin thread'leri aynı sanal adres alanı içerisinde çalıştığı için bir thread'e onu 
+    yaratan thread'in stack'indeki bir nesnenin adresi geçirilebilir. Ancak dikkatli olmak gerekir. Thread'e adrisi geçirilen 
+    nesnenin o thread çalışmaya devam ettiği sürece yaşıyor olması gerekir. Bunu sağlamak programcının sorumluluğundadır. 
+    pthread_create fonksiyonunun ilgili son parametresinin const olmayan bir gösterici olduğuna göstericinin restrict 
+    olduğuna dikkat ediniz. Her iki thread de aynı anda aynı nesneye erişirse ve thread'lerden biri bu nesneye yazma 
+    yapıyorsa bir "veri yarışı (data race)" söz konusu olabilir bu da tanımsız davranışa yol açabilir. Nesenelere farklı 
+    thread'lerden eşzamanlı erişimin nasıl senkronize edileceği "thread senkronizasyonu" bölümünde ele alınmaktadır.
+
+    Aşağıdaki örnekte thread'e statik ömürlü bir yazının adresi parametre olarak geçirilmiştir. 
 ---------------------------------------------------------------------------------------------------------------------------*/
 
 #include <stdio.h>
@@ -8284,7 +8381,66 @@ void exit_sys_errno(const char *msg, int eno)
 #include <pthread.h>
 
 void *thread_proc(void *param);
-void exit_sys_errno(const char *msg, int eno);
+void exit_errno(const char *msg, int eno);
+
+int main(void)
+{
+    pthread_t tid;
+    int result;
+
+    if ((result = pthread_create(&tid, NULL, thread_proc, "other thread")) != 0) 
+        exit_errno("pthread_create", result);
+
+    printf("%lu\n", tid);
+
+    for (int i = 0; i < 10; ++i) {
+        printf("main thread: %d\n", i);
+        sleep(1);
+    }
+
+    return 0;
+}
+
+void *thread_proc(void *param)
+{
+    char *name = (char *)param;
+
+    for (int i = 0; i < 10; ++i) {
+        printf("%s: %d\n", name, i);
+        sleep(1);
+    }
+
+    return NULL;
+}
+
+void exit_errno(const char *msg, int eno)
+{
+    fprintf(stderr, "%s: %s\n", msg, strerror(eno));
+    exit(EXIT_FAILURE);
+}
+
+/*---------------------------------------------------------------------------------------------------------------------------
+    Birden fazla threda aynı fonksiyondan başlatılabilir. Bunun hiçbir sakıncası yoktur. Örneğin:
+
+    pthread_t tids[NTHREADS];
+    int result;
+    /* ... */
+
+    for (int i = 0; i < NTHREADS; ++i) 
+        if ((result = pthread_create(&tids[i], NULL, thread_proc, NULL)) != 0) 
+            exit_errno("pthread_create", result);
+
+    Burada NTHREADS kadar farklı thread yaratılmıştır, ancak bu thread'lerin hepsinde akış aynı fonksiyondan başlatılmıştır.
+---------------------------------------------------------------------------------------------------------------------------*/
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+#include <pthread.h>
+
+void *thread_proc(void *param);
+void exit_errno(const char *msg, int eno);
 
 #define NTHREADS        10
 
@@ -8302,7 +8458,7 @@ int main(void)
         snprintf(buf, 1024, "Thread-%d", i);
 
         if ((result = pthread_create(&tid[i], NULL, thread_proc, buf)) != 0)
-            exit_sys_errno("pthread_create", result);
+            exit_errno("pthread_create", result);
     }
 
     for (int i = 0; i < 10; ++i) {
@@ -8327,13 +8483,103 @@ void *thread_proc(void *param)
     return NULL;
 }
 
-void exit_sys_errno(const char *msg, int eno)
+void exit_errno(const char *msg, int eno)
 {
     fprintf(stderr, "%s: %s\n", msg, strerror(eno));
 
     exit(EXIT_FAILURE);
 }
 
+/*---------------------------------------------------------------------------------------------------------------------------
+    Aynı thread fonksiyonu ile birden fazla thread yaratırken her thread parametresi için ayrı adres geçirmek isteyebiliriz. 
+    Bu tür durumlarda thread'e geçirilecek adres tipik olarak malloc fonksiyonuyla heap'te yaratılır, bunun boşaltılmasını 
+    thread'inkendisi yapabilir. Örneğin:
+
+    pthread_t tids[NTHREADS];
+    int result;
+    char *name;
+
+    for (int i = 0; i < NTHREADS; ++i) {
+        if ((name = (char *)malloc(32)) == NULL) {
+            fprintf(stderr, "cannot allocate memory!..\n");
+            exit(EXIT_FAILURE);
+        }
+        sprintf(name, "other thread-%d", i);
+        
+        if ((result = pthread_create(&tids[i], NULL, thread_proc, name)) != 0) 
+            exit_errno("pthread_create", result);
+    }
+
+    Burada yaratılacak her thread için heap'te ayrı bir tahsisat yapılıp, tahsis edilen alanın adresi thread'e parametre 
+    olarak geçirilmiştir. Tahiss edilen bu alan thread fonksiyonun sonunda free getirilebilir:
+
+    void *thread_proc(void *param)
+    {
+        char *name = (char *)param;
+
+        /* ... */
+        
+        free(name);
+
+        return NULL;
+    }
+
+    Aşağıda böyle bir kullanıma örnek verilmiştir.
+---------------------------------------------------------------------------------------------------------------------------*/
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+#include <pthread.h>
+
+#define NTHREADS        10
+
+void *thread_proc(void *param);
+void exit_errno(const char *msg, int eno);
+
+int main(void)
+{
+    pthread_t tids[NTHREADS];
+    int result;
+    char *name;
+
+    for (int i = 0; i < NTHREADS; ++i) {
+        if ((name = (char *)malloc(32)) == NULL) {
+            fprintf(stderr, "cannot allocate memory!..\n");
+            exit(EXIT_FAILURE);
+        }
+        sprintf(name, "other thread-%d", i);
+        
+        if ((result = pthread_create(&tids[i], NULL, thread_proc, name)) != 0) 
+            exit_errno("pthread_create", result);
+    }
+
+    getchar();
+
+    return 0;
+}
+
+void *thread_proc(void *param)
+{
+    char *name = (char *)param;
+
+    for (int i = 0; i < 10; ++i) {
+        printf("%s: %d\n", name, i);
+        sleep(1);
+    }
+
+    free(name);
+
+    return NULL;
+}
+
+void exit_errno(const char *msg, int eno)
+{
+    fprintf(stderr, "%s: %s\n", msg, strerror(eno));
+    exit(EXIT_FAILURE);
+}
+<BURADA KALDIK>
 /*---------------------------------------------------------------------------------------------------------------------------
     Thread fonksiyonuna getirilecek parametre birden fazla ise tipik olarak programcı bu parametreleri bir yapı biçiminde 
     oluşturur. İlgili yapı türünden bir dinamik bir nesne tahsis eder ve o nesnenin adresini thread fonksiyonuna geçirir. 
@@ -8347,7 +8593,7 @@ void exit_sys_errno(const char *msg, int eno)
 #include <unistd.h>
 
 void *thread_proc(void *param);
-void exit_sys_errno(const char *msg, int eno);
+void exit_errno(const char *msg, int eno);
 
 struct PARAM_INFO {
     char *name;
@@ -8369,7 +8615,7 @@ int main(void)
     pi->count = 10;
 
     if ((result = pthread_create(&tid, NULL, thread_proc, pi)) != 0)
-        exit_sys_errno("pthread_create", result);
+        exit_errno("pthread_create", result);
 
     for (int i = 0; i < 10; ++i) {
         printf("main thread: %d\n", i);
@@ -8393,7 +8639,7 @@ void *thread_proc(void *param)
     return NULL;
 }
 
-void exit_sys_errno(const char *msg, int eno)
+void exit_errno(const char *msg, int eno)
 {
     fprintf(stderr, "%s:%s\n", msg, strerror(eno));
 
@@ -8430,7 +8676,7 @@ void exit_sys_errno(const char *msg, int eno)
         int result;
 
         if ((result = pthread_create(&tid, NULL, thread_proc, NULL)) != 0)
-            exit_sys_errno("pthread_create", result);
+            exit_errno("pthread_create", result);
 
         /* Dikkat! main bittiğinde proses sonlanacak ve bütün thread'ler de yok edilecektir */
 
@@ -8473,7 +8719,7 @@ void exit_sys_errno(const char *msg, int eno)
 
 void *thread_proc(void *param);
 void foo(void);
-void exit_sys_errno(const char *msg, int eno);
+void exit_errno(const char *msg, int eno);
 
 int main(void)
 {
@@ -8481,7 +8727,7 @@ int main(void)
     int result;
 
     if ((result = pthread_create(&tid, NULL, thread_proc, NULL)) != 0)
-        exit_sys_errno("pthread_create", result);
+        exit_errno("pthread_create", result);
 
     for (int i = 0; i < 10; ++i) {
         printf("main thread: %d\n", i);
@@ -8508,7 +8754,7 @@ void foo(void)
     }
 }
 
-void exit_sys_errno(const char *msg, int eno)
+void exit_errno(const char *msg, int eno)
 {
     fprintf(stderr, "%s: %s\n", msg, strerror(eno));
 
@@ -8527,7 +8773,7 @@ void exit_sys_errno(const char *msg, int eno)
 #include <pthread.h>
 
 void *thread_proc(void *param);
-void exit_sys_errno(const char *msg, int eno);
+void exit_errno(const char *msg, int eno);
 
 int main(void)
 {
@@ -8535,7 +8781,7 @@ int main(void)
     int result;
 
     if ((result = pthread_create(&tid, NULL, thread_proc, NULL)) != 0)
-        exit_sys_errno("pthread_create", result);
+        exit_errno("pthread_create", result);
 
     for (int i = 0; i < 10; ++i) {
         if (i == 5)
@@ -8557,7 +8803,7 @@ void *thread_proc(void *param)
     return NULL;
 }
 
-void exit_sys_errno(const char *msg, int eno)
+void exit_errno(const char *msg, int eno)
 {
     fprintf(stderr, "%s: %s\n", msg, strerror(eno));
 
@@ -8576,7 +8822,7 @@ void exit_sys_errno(const char *msg, int eno)
 #include <pthread.h>
 
 void *thread_proc(void *param);
-void exit_sys_errno(const char *msg, int eno);
+void exit_errno(const char *msg, int eno);
 
 int main(void)
 {
@@ -8584,7 +8830,7 @@ int main(void)
     int result;
 
     if ((result = pthread_create(&tid, NULL, thread_proc, NULL)) != 0)
-        exit_sys_errno("pthread_create", result);
+        exit_errno("pthread_create", result);
 
     /* Dikkat! main bittiğinde proses sonlanacak ve dolayısıyla prosesin tüm thread'leri de sonlandırılacaktır. */
 
@@ -8601,7 +8847,7 @@ void *thread_proc(void *param)
     return NULL;
 }
 
-void exit_sys_errno(const char *msg, int eno)
+void exit_errno(const char *msg, int eno)
 {
     fprintf(stderr, "%s: %s\n", msg, strerror(eno));
 
@@ -8620,7 +8866,7 @@ void exit_sys_errno(const char *msg, int eno)
 #include <pthread.h>
 
 void *thread_proc(void *param);
-void exit_sys_errno(const char *msg, int eno);
+void exit_errno(const char *msg, int eno);
 
 int main(void)
 {
@@ -8628,7 +8874,7 @@ int main(void)
     int result;
 
     if ((result = pthread_create(&tid, NULL, thread_proc, NULL)) != 0)
-        exit_sys_errno("pthread_create", result);
+        exit_errno("pthread_create", result);
 
     for (int i = 0; i < 10; ++i) {
         if (i == 5)
@@ -8650,7 +8896,7 @@ void *thread_proc(void *param)
     return NULL;
 }
 
-void exit_sys_errno(const char *msg, int eno)
+void exit_errno(const char *msg, int eno)
 {
     fprintf(stderr, "%s: %s\n", msg, strerror(eno));
 
@@ -8694,7 +8940,7 @@ void exit_sys_errno(const char *msg, int eno)
 #include <pthread.h>
 
 void *thread_proc(void *param);
-void exit_sys_errno(const char *msg, int eno);
+void exit_errno(const char *msg, int eno);
 
 int main(void)
 {
@@ -8703,12 +8949,12 @@ int main(void)
     void *valptr;
 
     if ((result = pthread_create(&tid, NULL, thread_proc, NULL)) != 0)
-        exit_sys_errno("pthread_create", result);
+        exit_errno("pthread_create", result);
 
     printf("waiting for the thread to finish...\n");
 
     if ((result = pthread_join(tid, &valptr)) != 0)
-        exit_sys_errno("pthread_join", result);
+        exit_errno("pthread_join", result);
 
     printf("%d\n", (int)valptr);
 
@@ -8725,7 +8971,7 @@ void *thread_proc(void *param)
     return (void *)100;
 }
 
-void exit_sys_errno(const char *msg, int eno)
+void exit_errno(const char *msg, int eno)
 {
     fprintf(stderr, "%s: %s\n", msg, strerror(eno));
 
@@ -8786,7 +9032,7 @@ void exit_sys_errno(const char *msg, int eno)
 #include <pthread.h>
 
 void *thread_proc(void *param);
-void exit_sys_errno(const char *msg, int eno);
+void exit_errno(const char *msg, int eno);
 
 int main(void)
 {
@@ -8794,7 +9040,7 @@ int main(void)
     int result;
 
     if ((result = pthread_create(&tid, NULL, thread_proc, NULL)) != 0)
-        exit_sys_errno("pthread_create", result);
+        exit_errno("pthread_create", result);
 
     for (int i = 0; i < 10; ++i) {
         printf("main thread: %d\n", i);
@@ -8802,11 +9048,11 @@ int main(void)
 
         if (i == 5)
             if ((result = pthread_cancel(tid)) != 0)
-                exit_sys_errno("pthread_cancel", result);
+                exit_errno("pthread_cancel", result);
     }
 
     if ((result = pthread_join(tid, NULL)) != 0)
-        exit_sys_errno("pthread_join", result);
+        exit_errno("pthread_join", result);
 
     return 0;
 }
@@ -8821,7 +9067,7 @@ void *thread_proc(void *param)
     return NULL;
 }
 
-void exit_sys_errno(const char *msg, int eno)
+void exit_errno(const char *msg, int eno)
 {
     fprintf(stderr, "%s: %s\n", msg, strerror(eno));
 
@@ -8863,7 +9109,7 @@ void exit_sys_errno(const char *msg, int eno)
 #include <pthread.h>
 
 void *thread_proc(void *param);
-void exit_sys_errno(const char *msg, int eno);
+void exit_errno(const char *msg, int eno);
 
 int main(void)
 {
@@ -8871,7 +9117,7 @@ int main(void)
     int result;
 
     if ((result = pthread_create(&tid, NULL, thread_proc, NULL)) != 0)
-        exit_sys_errno("pthread_create", result);
+        exit_errno("pthread_create", result);
 
     for (int i = 0; i < 10; ++i) {
         printf("main thread: %d\n", i);
@@ -8879,13 +9125,13 @@ int main(void)
 
         if (i == 5)
             if ((result = pthread_cancel(tid)) != 0)
-                exit_sys_errno("pthread_cancel", result);
+                exit_errno("pthread_cancel", result);
     }
 
     printf("waiting for the thread to finish...\n");
 
     if ((result = pthread_join(tid, NULL)) != 0)
-        exit_sys_errno("pthread_join", result);
+        exit_errno("pthread_join", result);
 
     return 0;
 }
@@ -8899,7 +9145,7 @@ void *thread_proc(void *param)
     return NULL;
 }
 
-void exit_sys_errno(const char *msg, int eno)
+void exit_errno(const char *msg, int eno)
 {
     fprintf(stderr, "%s: %s\n", msg, strerror(eno));
 
@@ -8924,7 +9170,7 @@ void exit_sys_errno(const char *msg, int eno)
 #include <pthread.h>
 
 void *thread_proc(void *param);
-void exit_sys_errno(const char *msg, int eno);
+void exit_errno(const char *msg, int eno);
 
 int main(void)
 {
@@ -8932,7 +9178,7 @@ int main(void)
     int result;
 
     if ((result = pthread_create(&tid, NULL, thread_proc, NULL)) != 0)
-        exit_sys_errno("pthread_create", result);
+        exit_errno("pthread_create", result);
 
     for (int i = 0; i < 10; ++i) {
         printf("main thread: %d\n", i);
@@ -8940,13 +9186,13 @@ int main(void)
 
         if (i == 5)
             if ((result = pthread_cancel(tid)) != 0)
-                exit_sys_errno("pthread_cancel", result);
+                exit_errno("pthread_cancel", result);
     }
 
     printf("waiting for the thread to finish...\n");
 
     if ((result = pthread_join(tid, NULL)) != 0)
-        exit_sys_errno("pthread_join", result);
+        exit_errno("pthread_join", result);
 
     return 0;
 }
@@ -8960,7 +9206,7 @@ void *thread_proc(void *param)
     return NULL;
 }
 
-void exit_sys_errno(const char *msg, int eno)
+void exit_errno(const char *msg, int eno)
 {
     fprintf(stderr, "%s: %s\n", msg, strerror(eno));
 
@@ -9004,7 +9250,7 @@ void exit_sys_errno(const char *msg, int eno)
 #include <pthread.h>
 
 void *thread_proc(void *param);
-void exit_sys_errno(const char *msg, int eno);
+void exit_errno(const char *msg, int eno);
 
 int main(void)
 {
@@ -9012,7 +9258,7 @@ int main(void)
     int result;
 
     if ((result = pthread_create(&tid, NULL, thread_proc, NULL)) != 0)
-        exit_sys_errno("pthread_create", result);
+        exit_errno("pthread_create", result);
 
     for (int i = 0; i < 10; ++i) {
         printf("main thread: %d\n", i);
@@ -9020,13 +9266,13 @@ int main(void)
 
         if (i == 5)
             if ((result = pthread_cancel(tid)) != 0)
-                exit_sys_errno("pthread_cancel", result);
+                exit_errno("pthread_cancel", result);
     }
 
     printf("waiting for the thread to finish...\n");
 
     if ((result = pthread_join(tid, NULL)) != 0)
-        exit_sys_errno("pthread_join", result);
+        exit_errno("pthread_join", result);
 
     return 0;
 }
@@ -9044,7 +9290,7 @@ void *thread_proc(void *param)
     return NULL;
 }
 
-void exit_sys_errno(const char *msg, int eno)
+void exit_errno(const char *msg, int eno)
 {
     fprintf(stderr, "%s: %s\n", msg, strerror(eno));
 
@@ -9083,7 +9329,7 @@ void exit_sys_errno(const char *msg, int eno)
 #include <pthread.h>
 
 void *thread_proc(void *param);
-void exit_sys_errno(const char *msg, int eno);
+void exit_errno(const char *msg, int eno);
 
 int main(void)
 {
@@ -9091,7 +9337,7 @@ int main(void)
     int result;
 
     if ((result = pthread_create(&tid, NULL, thread_proc, NULL)) != 0)
-        exit_sys_errno("pthread_create", result);
+        exit_errno("pthread_create", result);
 
     for (int i = 0; i < 10; ++i) {
         printf("main thread: %d\n", i);
@@ -9099,13 +9345,13 @@ int main(void)
 
         if (i == 5)
             if ((result = pthread_cancel(tid)) != 0)
-                exit_sys_errno("pthread_cancel", result);
+                exit_errno("pthread_cancel", result);
     }
 
     printf("waiting for the thread to finish...\n");
 
     if ((result = pthread_join(tid, NULL)) != 0)
-        exit_sys_errno("pthread_join", result);
+        exit_errno("pthread_join", result);
 
     return 0;
 }
@@ -9124,7 +9370,7 @@ void *thread_proc(void *param)
     return NULL;
 }
 
-void exit_sys_errno(const char *msg, int eno)
+void exit_errno(const char *msg, int eno)
 {
     fprintf(stderr, "%s: %s\n", msg, strerror(eno));
 
@@ -9205,16 +9451,16 @@ void exit_sys_errno(const char *msg, int eno)
     ...
 
     if ((result = pthread_attr_init(&tattr)) != 0)
-        exit_sys_errno("pthread_attr_init", result);
+        exit_errno("pthread_attr_init", result);
 
     if ((result = pthread_attr_setxxx(&tattr, ...)) != 0)
-        exit_sys_errno("pthread_attr_setxxx", result);
+        exit_errno("pthread_attr_setxxx", result);
 
     if ((result = pthread_create(&tid, &tattr, thread_proc, NULL)) != 0)
-        exit_sys_errno("pthread_create", result);
+        exit_errno("pthread_create", result);
 
     if ((result = pthread_attr_destroy(&tattr)) != 0)
-        exit_sys_errno("pthread_attr_destroy", result);
+        exit_errno("pthread_attr_destroy", result);
 ---------------------------------------------------------------------------------------------------------------------------*/
 
 /*---------------------------------------------------------------------------------------------------------------------------
@@ -9249,7 +9495,7 @@ void exit_sys_errno(const char *msg, int eno)
 #include <pthread.h>
 
 void *thread_proc(void *param);
-void exit_sys_errno(const char *msg, int eno);
+void exit_errno(const char *msg, int eno);
 
 int main(void)
 {
@@ -9259,24 +9505,24 @@ int main(void)
     size_t size;
 
     if ((result = pthread_attr_init(&tattr)) != 0)
-        exit_sys_errno("pthread_attr_init", result);
+        exit_errno("pthread_attr_init", result);
 
     if ((result = pthread_attr_getstacksize(&tattr, &size)) != 0)
-        exit_sys_errno("pthread_attr_getstacksize", result);
+        exit_errno("pthread_attr_getstacksize", result);
 
     printf("Default stack size: %zd\n", size);
 
     if ((result = pthread_attr_setstacksize(&tattr, 65536)) != 0)
-        exit_sys_errno("pthread_attr_getstacksize", result);
+        exit_errno("pthread_attr_getstacksize", result);
 
     if ((result = pthread_create(&tid, &tattr, thread_proc, NULL)) != 0)
-        exit_sys_errno("pthread_create", result);
+        exit_errno("pthread_create", result);
 
     if ((result = pthread_attr_destroy(&tattr)) != 0)
-        exit_sys_errno("pthread_attr_destroy", result);
+        exit_errno("pthread_attr_destroy", result);
 
     if ((result = pthread_join(tid, NULL)) != 0)
-        exit_sys_errno("pthread_join", result);
+        exit_errno("pthread_join", result);
 
     return 0;
 }
@@ -9291,7 +9537,7 @@ void *thread_proc(void *param)
     return NULL;
 }
 
-void exit_sys_errno(const char *msg, int eno)
+void exit_errno(const char *msg, int eno)
 {
     fprintf(stderr, "%s: %s\n", msg, strerror(eno));
 
@@ -9336,7 +9582,7 @@ void exit_sys_errno(const char *msg, int eno)
 #include <pthread.h>
 
 void *thread_proc(void *param);
-void exit_sys_errno(const char *msg, int eno);
+void exit_errno(const char *msg, int eno);
 
 int main(void)
 {
@@ -9345,16 +9591,16 @@ int main(void)
     pthread_attr_t tattr;
 
     if ((result = pthread_attr_init(&tattr)) != 0)
-        exit_sys_errno("pthread_attr_init", result);
+        exit_errno("pthread_attr_init", result);
 
     if ((result = pthread_attr_setdetachstate(&tattr, PTHREAD_CREATE_DETACHED)) != 0)
-        exit_sys_errno("pthread_attr_getstacksize", result);
+        exit_errno("pthread_attr_getstacksize", result);
 
     if ((result = pthread_create(&tid, &tattr, thread_proc, NULL)) != 0)
-        exit_sys_errno("pthread_create", result);
+        exit_errno("pthread_create", result);
 
     if ((result = pthread_attr_destroy(&tattr)) != 0)
-        exit_sys_errno("pthread_attr_destroy", result);
+        exit_errno("pthread_attr_destroy", result);
 
     printf("press ENTER to exit...\n");
     getchar();
@@ -9372,7 +9618,7 @@ void *thread_proc(void *param)
     return NULL;
 }
 
-void exit_sys_errno(const char *msg, int eno)
+void exit_errno(const char *msg, int eno)
 {
     fprintf(stderr, "%s: %s\n", msg, strerror(eno));
 
@@ -9403,7 +9649,7 @@ void exit_sys_errno(const char *msg, int eno)
 #include <pthread.h>
 
 void *thread_proc(void *param);
-void exit_sys_errno(const char *msg, int eno);
+void exit_errno(const char *msg, int eno);
 
 int main(void)
 {
@@ -9412,10 +9658,10 @@ int main(void)
     pthread_attr_t tattr;
 
     if ((result = pthread_create(&tid, NULL, thread_proc, NULL)) != 0)
-        exit_sys_errno("pthread_create", result);
+        exit_errno("pthread_create", result);
 
     if ((result = pthread_detach(tid)) != 0)
-        exit_sys_errno("pthread_detach", result);
+        exit_errno("pthread_detach", result);
 
     printf("press ENTER to exit...\n");
     getchar();
@@ -9433,7 +9679,7 @@ void *thread_proc(void *param)
     return NULL;
 }
 
-void exit_sys_errno(const char *msg, int eno)
+void exit_errno(const char *msg, int eno)
 {
     fprintf(stderr, "%s: %s\n", msg, strerror(eno));
 
@@ -9625,7 +9871,7 @@ void exit_sys_errno(const char *msg, int eno)
     durumunda errno değerine geri dönmektedir. Örneğin:
 
     if ((result = pthread_mutex_init(&g_mutex, NULL)) != 0)
-        exit_sys_errno("pthread_mutex_init", result);
+        exit_errno("pthread_mutex_init", result);
 
     Mutex nesnesi PTHREAD_MUTEX_INITIALIZER makrosuyla yaratıldığında mutex nesnesinin özellik bilgisi de default değerlerle 
     oluşturulmaktadır. Yani aşağıdaki iki ilk değer verme biçimi eşdeğerdir:
@@ -9653,7 +9899,7 @@ void exit_sys_errno(const char *msg, int eno)
     Örneğin:
 
     if ((result = pthread_mutex_destroy(&g_mutex)) != 0)
-        exit_sys_errno("pthread_mutex_destory", result);
+        exit_errno("pthread_mutex_destory", result);
 
     Burada bir noktayı yeniden vurgulamak istiyoruz: Eğer mutex nesnesine PTHREAD_MUTEX_INITIALIZER makrosuyla ilk değer verilmişse
     mutex nesnesinin destroy edilmesi pek çok sistemde gerekmemektedir. Ancak POSIX standartlarında bu durum belirtilmemiştir, 
@@ -9684,14 +9930,14 @@ void exit_sys_errno(const char *msg, int eno)
     2) Mutex nesneleriyle kritik kod aşağıdaki gibi oluşturulmaktadır:
 
     if ((result = pthread_mutex_lock(&g_mutex)) != 0)
-        exit_sys_errno("pthread_mutex_lock", result);
+        exit_errno("pthread_mutex_lock", result);
 
     ...
     ...        <KRİTİK KOD>
     ...
 
     if ((result = pthread_mutex_unlock(&g_mutex)) != 0)
-        exit_sys_errno("pthread_mutex_unlock", result);
+        exit_errno("pthread_mutex_unlock", result);
 
     Görüldüğü gibi kritik kodun başında pthread_mutex_lock fonksiyonu sonunda da pthread_mutex_unlock fonksiyonu çağrılmıştır. 
     Mutex nesneleri, işletim sistemlerinde "thread temelinde sahipliği (ownership) alınan" nesnelerdir. Bir thread, pthread_mutex_lock
@@ -9721,26 +9967,26 @@ void exit_sys_errno(const char *msg, int eno)
     thread'lerden biri aşağıdaki gibi bir kritik kodla bir fonksiyonda karşılaşmış olabilir:
 
     if ((result = pthread_mutex_lock(&g_mutex)) != 0)
-        exit_sys_errno("pthread_mutex_lock", result);
+        exit_errno("pthread_mutex_lock", result);
 
     ...
     ...        <KRİTİK KOD>
     ...
 
     if ((result = pthread_mutex_unlock(&g_mutex)) != 0)
-        exit_sys_errno("pthread_mutex_unlock", result);
+        exit_errno("pthread_mutex_unlock", result);
 
     Başka bir thread de başka bir fonksiyonda aşağıdaki gibi bir kritik kodla karşılaşmış olabilir:
 
     if ((result = pthread_mutex_lock(&g_mutex)) != 0)
-        exit_sys_errno("pthread_mutex_lock", result);
+        exit_errno("pthread_mutex_lock", result);
 
     ...
     ...        <KRİTİK KOD>
     ...
 
     if ((result = pthread_mutex_unlock(&g_mutex)) != 0)
-        exit_sys_errno("pthread_mutex_unlock", result);
+        exit_errno("pthread_mutex_unlock", result);
 
     Burada kullanılan mutex nesneleri aynı nesnedir. Dolayısıyla iki thread de aynı mutex nesnesini kilitlemeye çalışmaktadır. 
     O halde thread'lerden biri o fonksiyonda kritik koda girerse, diğer bir thread başka bir fonksiyonda diğer kritik koda giremez.
@@ -9818,7 +10064,7 @@ void exit_sys_errno(const char *msg, int eno)
             <başka bir şeyler yap>
         }
         else
-            exit_sys_errno("pthread_mutex_trylock", result);
+            exit_errno("pthread_mutex_trylock", result);
 
     Bu örnekte pthread_mutex_trylock fonksiyonu başarısız olduğunda errno değeri EBUSY ise başka birtakım işlemler yapılmaktadır.
 
@@ -9847,7 +10093,7 @@ void exit_sys_errno(const char *msg, int eno)
             <fonksiyon zaman aşımından dolayı sonlandı>
         }
         else
-            exit_sys_errno("pthread_timedlock", result);
+            exit_errno("pthread_timedlock", result);
     }
     ...
 
@@ -9869,7 +10115,7 @@ void exit_sys_errno(const char *msg, int eno)
 
 void *thread_proc1(void *param);
 void *thread_proc2(void *param);
-void exit_sys_errno(const char *msg, int eno);
+void exit_errno(const char *msg, int eno);
 
 pthread_mutex_t g_mutex;
 
@@ -9881,24 +10127,24 @@ int main(void)
     int result;
 
     if ((result = pthread_mutex_init(&g_mutex, NULL)) != 0)
-        exit_sys_errno("pthread_mutex_init", result);
+        exit_errno("pthread_mutex_init", result);
 
     if ((result = pthread_create(&tid1, NULL, thread_proc1, NULL)) != 0)
-        exit_sys_errno("pthread_create", result);
+        exit_errno("pthread_create", result);
 
     if ((result = pthread_create(&tid2, NULL, thread_proc2, NULL)) != 0)
-        exit_sys_errno("pthread_create", result);
+        exit_errno("pthread_create", result);
 
     if ((result = pthread_join(tid1, NULL)) != 0)
-        exit_sys_errno("pthread_join", result);
+        exit_errno("pthread_join", result);
 
     if ((result = pthread_join(tid2, NULL)) != 0)
-        exit_sys_errno("pthread_join", result);
+        exit_errno("pthread_join", result);
 
     printf("%d\n", g_count);
 
     if ((result = pthread_mutex_destroy(&g_mutex)) != 0)
-        exit_sys_errno("pthread_mutex_destroy", result);
+        exit_errno("pthread_mutex_destroy", result);
 
     return 0;
 }
@@ -9909,12 +10155,12 @@ void *thread_proc1(void *param)
 
     for (int i = 0; i < 1000000; ++i) {
         if ((result = pthread_mutex_lock(&g_mutex)) != 0)
-            exit_sys_errno("pthread_mutex_lock", result);
+            exit_errno("pthread_mutex_lock", result);
 
         ++g_count;
 
         if ((result = pthread_mutex_unlock(&g_mutex)) != 0)
-            exit_sys_errno("pthread_mutex_unlock", result);
+            exit_errno("pthread_mutex_unlock", result);
     }
 
     return NULL;
@@ -9926,18 +10172,18 @@ void *thread_proc2(void *param)
 
     for (int i = 0; i < 1000000; ++i) {
         if ((result = pthread_mutex_lock(&g_mutex)) != 0)
-            exit_sys_errno("pthread_mutex_lock", result);
+            exit_errno("pthread_mutex_lock", result);
 
         ++g_count;
 
         if ((result = pthread_mutex_unlock(&g_mutex)) != 0)
-            exit_sys_errno("pthread_mutex_unlock", result);
+            exit_errno("pthread_mutex_unlock", result);
     }
 
     return NULL;
 }
 
-void exit_sys_errno(const char *msg, int eno)
+void exit_errno(const char *msg, int eno)
 {
     fprintf(stderr, "%s: %s\n", msg, strerror(eno));
 
@@ -9958,7 +10204,7 @@ void exit_sys_errno(const char *msg, int eno)
 void *thread_proc1(void *param);
 void *thread_proc2(void *param);
 void do_something(const char *name);
-void exit_sys_errno(const char *msg, int eno);
+void exit_errno(const char *msg, int eno);
 
 pthread_mutex_t g_mutex = PTHREAD_MUTEX_INITIALIZER;
 
@@ -9968,19 +10214,19 @@ int main(void)
     int result;
 
     if ((result = pthread_create(&tid1, NULL, thread_proc1, "thread1")) != 0)
-        exit_sys_errno("pthread_create", result);
+        exit_errno("pthread_create", result);
 
     if ((result = pthread_create(&tid2, NULL, thread_proc2, "thread2")) != 0)
-        exit_sys_errno("pthread_create", result);
+        exit_errno("pthread_create", result);
 
     if ((result = pthread_join(tid1, NULL)) != 0)
-        exit_sys_errno("pthread_join", result);
+        exit_errno("pthread_join", result);
 
     if ((result = pthread_join(tid2, NULL)) != 0)
-        exit_sys_errno("pthread_join", result);
+        exit_errno("pthread_join", result);
 
     if ((result = pthread_mutex_destroy(&g_mutex)) != 0)
-        exit_sys_errno("pthread_mutex_destroy", result);
+        exit_errno("pthread_mutex_destroy", result);
 
     return 0;
 }
@@ -10010,7 +10256,7 @@ void do_something(const char *name)
     int result;
 
     if ((result = pthread_mutex_lock(&g_mutex)) != 0)
-        exit_sys_errno("pthread_mutex_lock", result);
+        exit_errno("pthread_mutex_lock", result);
 
     printf("%s: 1. Step\n", name);
     usleep(rand() % 300000);
@@ -10025,10 +10271,10 @@ void do_something(const char *name)
     printf("-----------------------\n");
 
     if ((result = pthread_mutex_unlock(&g_mutex)) != 0)
-        exit_sys_errno("pthread_mutex_unlock", result);
+        exit_errno("pthread_mutex_unlock", result);
 }
 
-void exit_sys_errno(const char *msg, int eno)
+void exit_errno(const char *msg, int eno)
 {
     fprintf(stderr, "%s: %s\n", msg, strerror(eno));
 
@@ -10108,7 +10354,7 @@ void *thread_proc2(void *param);
 void *thread_proc3(void *param);
 
 void exit_sys(const char *msg);
-void exit_sys_errno(const char *msg, int eno);
+void exit_errno(const char *msg, int eno);
 
 static inline size_t get_count(LLIST *llist)
 {
@@ -10257,22 +10503,22 @@ int main(void)
         exit_sys("create_list");
 
     if ((result = pthread_create(&tid1, NULL, thread_proc1, llist)) != 0)
-        exit_sys_errno("pthread_create", result);
+        exit_errno("pthread_create", result);
 
     if ((result = pthread_create(&tid2, NULL, thread_proc2, llist)) != 0)
-        exit_sys_errno("pthread_create", result);
+        exit_errno("pthread_create", result);
 
     if ((result = pthread_create(&tid3, NULL, thread_proc3, llist)) != 0)
-        exit_sys_errno("pthread_create", result);
+        exit_errno("pthread_create", result);
 
     if ((result = pthread_join(tid1, NULL)) != 0)
-        exit_sys_errno("pthread_join", result);
+        exit_errno("pthread_join", result);
 
     if ((result = pthread_join(tid2, NULL)) != 0)
-        exit_sys_errno("pthread_join", result);
+        exit_errno("pthread_join", result);
 
     if ((result = pthread_join(tid3, NULL)) != 0)
-        exit_sys_errno("pthread_join", result);
+        exit_errno("pthread_join", result);
 
     walk_llist(llist);
 
@@ -10322,7 +10568,7 @@ void exit_sys(const char *msg)
     exit(EXIT_FAILURE);
 }
 
-void exit_sys_errno(const char *msg, int eno)
+void exit_errno(const char *msg, int eno)
 {
     fprintf(stderr, "%s: %s\n", msg, strerror(eno));
 
@@ -10371,15 +10617,15 @@ void exit_sys_errno(const char *msg, int eno)
     ...
 
     if ((result = pthread_mutexattr_init(&mattr)) != 0)
-        exit_sys_errno("pthread_mutexattr_init", result);
+        exit_errno("pthread_mutexattr_init", result);
 
     /* pthread_mutexattr_setxxx fonksiyonlarıyla set işlemi */
 
     if ((result = pthread_mutex_init(&g_mutex, &mattr)) != 0)
-        exit_sys_errno("pthread_mutex_init", result);
+        exit_errno("pthread_mutex_init", result);
 
     if ((result = pthread_mutexattr_destroy(&mattr)) != 0)
-        exit_sys_errno("pthread_mutexattr_destroy", result);
+        exit_errno("pthread_mutexattr_destroy", result);
 ---------------------------------------------------------------------------------------------------------------------------*/
 
 /*---------------------------------------------------------------------------------------------------------------------------
@@ -10444,7 +10690,7 @@ void exit_sys_errno(const char *msg, int eno)
 void foo(const char *name);
 void *thread_proc1(void *param);
 void *thread_proc2(void *param);
-void exit_sys_errno(const char *msg, int eno);
+void exit_errno(const char *msg, int eno);
 
 pthread_mutex_t g_mutex;
 
@@ -10454,22 +10700,22 @@ int main(void)
     int result;
 
     if ((result = pthread_mutex_init(&g_mutex, NULL)) != 0)
-        exit_sys_errno("pthread_mutex_init", result);
+        exit_errno("pthread_mutex_init", result);
 
     if ((result = pthread_create(&tid1, NULL, thread_proc1, "thread1")) != 0)
-        exit_sys_errno("pthread_create", result);
+        exit_errno("pthread_create", result);
 
     if ((result = pthread_create(&tid2, NULL, thread_proc2, "thread2")) != 0)
-        exit_sys_errno("pthread_create", result);
+        exit_errno("pthread_create", result);
 
     if ((result = pthread_join(tid1, NULL)) != 0)
-        exit_sys_errno("pthread_join", result);
+        exit_errno("pthread_join", result);
 
     if ((result = pthread_join(tid2, NULL)) != 0)
-        exit_sys_errno("pthread_join", result);
+        exit_errno("pthread_join", result);
 
     if ((result = pthread_mutex_destroy(&g_mutex)) != 0)
-        exit_sys_errno("pthread_mutex_destroy", result);
+        exit_errno("pthread_mutex_destroy", result);
 
     return 0;
 }
@@ -10481,14 +10727,14 @@ void foo(const char *name)
     printf("%s: entering pthread_mutex_lock\n", name);
 
     if ((result = pthread_mutex_lock(&g_mutex)) != 0)
-        exit_sys_errno("pthread_mutex_lock", result);
+        exit_errno("pthread_mutex_lock", result);
 
     printf("%s mutex locked...\n", name);
 
     printf("%s: entering pthread_mutex_unlock\n", name);
 
     if ((result = pthread_mutex_unlock(&g_mutex)) != 0)
-        exit_sys_errno("pthread_mutex_unlock", result);
+        exit_errno("pthread_mutex_unlock", result);
 
     printf("%s: mutex unlocked...\n", name);
 }
@@ -10501,7 +10747,7 @@ void *thread_proc1(void *param)
     printf("%s: entering pthread_mutex_lock\n", name);
 
     if ((result = pthread_mutex_lock(&g_mutex)) != 0)
-        exit_sys_errno("pthread_mutex_lock", result);
+        exit_errno("pthread_mutex_lock", result);
 
     printf("%s mutex locked...\n", name);
 
@@ -10510,7 +10756,7 @@ void *thread_proc1(void *param)
     printf("%s: entering pthread_mutex_unlock\n", name);
 
     if ((result = pthread_mutex_unlock(&g_mutex)) != 0)
-        exit_sys_errno("pthread_mutex_unlock", result);
+        exit_errno("pthread_mutex_unlock", result);
 
     printf("%s: mutex unlocked...\n", name);
 
@@ -10525,7 +10771,7 @@ void *thread_proc2(void *param)
     printf("%s: entering pthread_mutex_lock\n", name);
 
     if ((result = pthread_mutex_lock(&g_mutex)) != 0)
-        exit_sys_errno("pthread_mutex_lock", result);
+        exit_errno("pthread_mutex_lock", result);
 
     printf("%s mutex locked...\n", name);
 
@@ -10534,14 +10780,14 @@ void *thread_proc2(void *param)
     printf("%s: entering pthread_mutex_unlock\n", name);
 
     if ((result = pthread_mutex_unlock(&g_mutex)) != 0)
-        exit_sys_errno("pthread_mutex_unlock", result);
+        exit_errno("pthread_mutex_unlock", result);
 
     printf("%s: mutex unlocked...\n", name);
 
     return NULL;
 }
 
-void exit_sys_errno(const char *msg, int eno)
+void exit_errno(const char *msg, int eno)
 {
     fprintf(stderr, "%s: %s\n", msg, strerror(eno));
 
@@ -10562,7 +10808,7 @@ void exit_sys_errno(const char *msg, int eno)
 void foo(const char *name);
 void *thread_proc1(void *param);
 void *thread_proc2(void *param);
-void exit_sys_errno(const char *msg, int eno);
+void exit_errno(const char *msg, int eno);
 
 pthread_mutex_t g_mutex;
 
@@ -10573,31 +10819,31 @@ int main(void)
     pthread_mutexattr_t mattr;
 
     if ((result = pthread_mutexattr_init(&mattr)) != 0)
-        exit_sys_errno("pthread_mutexattr_init", result);
+        exit_errno("pthread_mutexattr_init", result);
 
     if ((result = pthread_mutexattr_settype(&mattr, PTHREAD_MUTEX_RECURSIVE)) != 0)
-        exit_sys_errno("pthread_mutexattr_settype", result);
+        exit_errno("pthread_mutexattr_settype", result);
 
     if ((result = pthread_mutex_init(&g_mutex, &mattr)) != 0)
-        exit_sys_errno("pthread_mutex_init", result);
+        exit_errno("pthread_mutex_init", result);
 
     if ((result = pthread_mutexattr_destroy(&mattr)) != 0)
-        exit_sys_errno("pthread_mutexattr_destroy", result);
+        exit_errno("pthread_mutexattr_destroy", result);
 
     if ((result = pthread_create(&tid1, NULL, thread_proc1, "thread1")) != 0)
-        exit_sys_errno("pthread_create", result);
+        exit_errno("pthread_create", result);
 
     if ((result = pthread_create(&tid2, NULL, thread_proc2, "thread2")) != 0)
-        exit_sys_errno("pthread_create", result);
+        exit_errno("pthread_create", result);
 
     if ((result = pthread_join(tid1, NULL)) != 0)
-        exit_sys_errno("pthread_join", result);
+        exit_errno("pthread_join", result);
 
     if ((result = pthread_join(tid2, NULL)) != 0)
-        exit_sys_errno("pthread_join", result);
+        exit_errno("pthread_join", result);
 
     if ((result = pthread_mutex_destroy(&g_mutex)) != 0)
-        exit_sys_errno("pthread_mutex_destroy", result);
+        exit_errno("pthread_mutex_destroy", result);
 
     return 0;
 }
@@ -10609,14 +10855,14 @@ void foo(const char *name)
     printf("%s: entering pthread_mutex_lock\n", name);
 
     if ((result = pthread_mutex_lock(&g_mutex)) != 0)
-        exit_sys_errno("pthread_mutex_lock", result);
+        exit_errno("pthread_mutex_lock", result);
 
     printf("%s mutex locked...\n", name);
 
     printf("%s: entering pthread_mutex_unlock\n", name);
 
     if ((result = pthread_mutex_unlock(&g_mutex)) != 0)
-        exit_sys_errno("pthread_mutex_unlock", result);
+        exit_errno("pthread_mutex_unlock", result);
 
     printf("%s: mutex unlocked...\n", name);
 }
@@ -10629,7 +10875,7 @@ void *thread_proc1(void *param)
     printf("%s: entering pthread_mutex_lock\n", name);
 
     if ((result = pthread_mutex_lock(&g_mutex)) != 0)
-        exit_sys_errno("pthread_mutex_lock", result);
+        exit_errno("pthread_mutex_lock", result);
 
     printf("%s mutex locked...\n", name);
 
@@ -10638,7 +10884,7 @@ void *thread_proc1(void *param)
     printf("%s: entering pthread_mutex_unlock\n", name);
 
     if ((result = pthread_mutex_unlock(&g_mutex)) != 0)
-        exit_sys_errno("pthread_mutex_unlock", result);
+        exit_errno("pthread_mutex_unlock", result);
 
     printf("%s: mutex unlocked...\n", name);
 
@@ -10653,7 +10899,7 @@ void *thread_proc2(void *param)
     printf("%s: entering pthread_mutex_lock\n", name);
 
     if ((result = pthread_mutex_lock(&g_mutex)) != 0)
-        exit_sys_errno("pthread_mutex_lock", result);
+        exit_errno("pthread_mutex_lock", result);
 
     printf("%s mutex locked...\n", name);
 
@@ -10662,14 +10908,14 @@ void *thread_proc2(void *param)
     printf("%s: entering pthread_mutex_unlock\n", name);
 
     if ((result = pthread_mutex_unlock(&g_mutex)) != 0)
-        exit_sys_errno("pthread_mutex_unlock", result);
+        exit_errno("pthread_mutex_unlock", result);
 
     printf("%s: mutex unlocked...\n", name);
 
     return NULL;
 }
 
-void exit_sys_errno(const char *msg, int eno)
+void exit_errno(const char *msg, int eno)
 {
     fprintf(stderr, "%s: %s\n", msg, strerror(eno));
 
@@ -10714,12 +10960,12 @@ void exit_sys_errno(const char *msg, int eno)
 
     if (result == EOWNERDEAD) {
         if ((result = pthread_mutex_consistent(&g_mutex)) != 0)
-            exit_sys_errno("pthread_mutex_consistent", result);
+            exit_errno("pthread_mutex_consistent", result);
 
         /* mutex locked durumda *
     }
     else
-        exit_sys_errno("pthread_mutex_lock", result);
+        exit_errno("pthread_mutex_lock", result);
 
     Mutex nesneleri default özellikle yaratıldığında robust durumu default olarak PTHREAD_MUTEX_STALLED biçimdedir. 
 ---------------------------------------------------------------------------------------------------------------------------*/
@@ -10737,7 +10983,7 @@ void exit_sys_errno(const char *msg, int eno)
 
 void *thread_proc1(void *param);
 void *thread_proc2(void *param);
-void exit_sys_errno(const char *msg, int eno);
+void exit_errno(const char *msg, int eno);
 
 pthread_mutex_t g_mutex;
 
@@ -10747,22 +10993,22 @@ int main(void)
     int result;
 
     if ((result = pthread_mutex_init(&g_mutex, NULL)) != 0)
-        exit_sys_errno("pthread_mutex_init", result);
+        exit_errno("pthread_mutex_init", result);
 
     if ((result = pthread_create(&tid1, NULL, thread_proc1, "thread1")) != 0)
-        exit_sys_errno("pthread_create", result);
+        exit_errno("pthread_create", result);
 
     if ((result = pthread_create(&tid2, NULL, thread_proc2, "thread2")) != 0)
-        exit_sys_errno("pthread_create", result);
+        exit_errno("pthread_create", result);
 
     if ((result = pthread_join(tid1, NULL)) != 0)
-        exit_sys_errno("pthread_join", result);
+        exit_errno("pthread_join", result);
 
     if ((result = pthread_join(tid2, NULL)) != 0)
-        exit_sys_errno("pthread_join", result);
+        exit_errno("pthread_join", result);
 
     if ((result = pthread_mutex_destroy(&g_mutex)) != 0)
-        exit_sys_errno("pthread_mutex_destroy", result);
+        exit_errno("pthread_mutex_destroy", result);
 
     return 0;
 }
@@ -10775,7 +11021,7 @@ void *thread_proc1(void *param)
     printf("%s: entering pthread_mutex_lock\n", name);
 
     if ((result = pthread_mutex_lock(&g_mutex)) != 0)
-        exit_sys_errno("pthread_mutex_lock", result);
+        exit_errno("pthread_mutex_lock", result);
 
     printf("%s: thread terminates\n", name);
 
@@ -10791,19 +11037,19 @@ void *thread_proc2(void *param)
     printf("%s: entering pthread_mutex_lock\n", name);
 
     if ((result = pthread_mutex_lock(&g_mutex)) != 0)
-        exit_sys_errno("pthread_mutex_lock", result);
+        exit_errno("pthread_mutex_lock", result);
 
     printf("%s mutex locked...\n", name);
 
     if ((result = pthread_mutex_unlock(&g_mutex)) != 0)
-        exit_sys_errno("pthread_mutex_unlock", result);
+        exit_errno("pthread_mutex_unlock", result);
 
     printf("%s mutex unlocked...\n", name);
 
     return NULL;
 }
 
-void exit_sys_errno(const char *msg, int eno)
+void exit_errno(const char *msg, int eno)
 {
     fprintf(stderr, "%s: %s\n", msg, strerror(eno));
 
@@ -10823,7 +11069,7 @@ void exit_sys_errno(const char *msg, int eno)
 
 void *thread_proc1(void *param);
 void *thread_proc2(void *param);
-void exit_sys_errno(const char *msg, int eno);
+void exit_errno(const char *msg, int eno);
 
 pthread_mutex_t g_mutex;
 
@@ -10835,31 +11081,31 @@ int main(void)
     pthread_mutexattr_t mattr;
 
     if ((result = pthread_mutexattr_init(&mattr)) != 0)
-        exit_sys_errno("pthread_mutexattr_init", result);
+        exit_errno("pthread_mutexattr_init", result);
 
     if ((result = pthread_mutexattr_setrobust(&mattr, PTHREAD_MUTEX_ROBUST)) != 0)
-        exit_sys_errno("pthread_mutexattr_setrobust", result);
+        exit_errno("pthread_mutexattr_setrobust", result);
 
     if ((result = pthread_mutex_init(&g_mutex, &mattr)) != 0)
-        exit_sys_errno("pthread_mutex_init", result);
+        exit_errno("pthread_mutex_init", result);
 
     if ((result = pthread_mutexattr_destroy(&mattr)) != 0)
-        exit_sys_errno("pthread_mutexattr_destroy", result);
+        exit_errno("pthread_mutexattr_destroy", result);
 
     if ((result = pthread_create(&tid1, NULL, thread_proc1, "thread1")) != 0)
-        exit_sys_errno("pthread_create", result);
+        exit_errno("pthread_create", result);
 
     if ((result = pthread_create(&tid2, NULL, thread_proc2, "thread2")) != 0)
-        exit_sys_errno("pthread_create", result);
+        exit_errno("pthread_create", result);
 
     if ((result = pthread_join(tid1, NULL)) != 0)
-        exit_sys_errno("pthread_join", result);
+        exit_errno("pthread_join", result);
 
     if ((result = pthread_join(tid2, NULL)) != 0)
-        exit_sys_errno("pthread_join", result);
+        exit_errno("pthread_join", result);
 
     if ((result = pthread_mutex_destroy(&g_mutex)) != 0)
-        exit_sys_errno("pthread_mutex_destroy", result);
+        exit_errno("pthread_mutex_destroy", result);
 
     return 0;
 }
@@ -10872,7 +11118,7 @@ void *thread_proc1(void *param)
     printf("%s: entering pthread_mutex_lock\n", name);
 
     if ((result = pthread_mutex_lock(&g_mutex)) != 0)
-        exit_sys_errno("pthread_mutex_lock", result);
+        exit_errno("pthread_mutex_lock", result);
 
     printf("%s: thread terminates\n", name);
 
@@ -10888,19 +11134,19 @@ void *thread_proc2(void *param)
     printf("%s: entering pthread_mutex_lock\n", name);
 
     if ((result = pthread_mutex_lock(&g_mutex)) != 0)
-        exit_sys_errno("pthread_mutex_lock", result);
+        exit_errno("pthread_mutex_lock", result);
 
     printf("%s mutex locked...\n", name);
 
     if ((result = pthread_mutex_unlock(&g_mutex)) != 0)
-        exit_sys_errno("pthread_mutex_unlock", result);
+        exit_errno("pthread_mutex_unlock", result);
 
     printf("%s mutex unlocked...\n", name);
 
     return NULL;
 }
 
-void exit_sys_errno(const char *msg, int eno)
+void exit_errno(const char *msg, int eno)
 {
     fprintf(stderr, "%s: %s\n", msg, strerror(eno));
 
@@ -11072,7 +11318,7 @@ typedef struct tagSHARED_INFO {
 #include "sharing.h"
 
 void exit_sys(const char *msg);
-void exit_sys_errno(const char *msg, int eno);
+void exit_errno(const char *msg, int eno);
 
 int main(void)
 {
@@ -11092,27 +11338,27 @@ int main(void)
         exit_sys("mmap");
 
     if ((result = pthread_mutexattr_init(&mattr)) != 0)
-        exit_sys_errno("pthread_mutexattr_init", result);
+        exit_errno("pthread_mutexattr_init", result);
 
     if ((result = pthread_mutexattr_setpshared(&mattr, PTHREAD_PROCESS_SHARED)) != 0)
-        exit_sys_errno("pthread_mutexattr_setpshared", result);
+        exit_errno("pthread_mutexattr_setpshared", result);
 
     if ((result = pthread_mutex_init(&shminfo->mutex, &mattr)) != 0)
-        exit_sys_errno("pthread_mutex_init", result);
+        exit_errno("pthread_mutex_init", result);
 
     if ((result = pthread_mutexattr_destroy(&mattr)) != 0)
-        exit_sys_errno("pthread_mutexattr_destroy", result);
+        exit_errno("pthread_mutexattr_destroy", result);
 
     shminfo->count = 0;
 
     for (int i = 0; i < 1000000000; ++i) {
         if ((result = pthread_mutex_lock(&shminfo->mutex)) != 0)
-            exit_sys_errno("pthread_mutex_lock", result);
+            exit_errno("pthread_mutex_lock", result);
 
         ++shminfo->count;
 
         if ((result = pthread_mutex_unlock(&shminfo->mutex)) != 0)
-            exit_sys_errno("pthread_mutex_unlock", result);
+            exit_errno("pthread_mutex_unlock", result);
     }
 
     printf("Press ENTER to exit...\n");
@@ -11137,7 +11383,7 @@ void exit_sys(const char *msg)
     exit(EXIT_FAILURE);
 }
 
-void exit_sys_errno(const char *msg, int eno)
+void exit_errno(const char *msg, int eno)
 {
     fprintf(stderr, "%s: %s\n", msg, strerror(eno));
 
@@ -11157,7 +11403,7 @@ void exit_sys_errno(const char *msg, int eno)
 #include "sharing.h"
 
 void exit_sys(const char *msg);
-void exit_sys_errno(const char *msg, int eno);
+void exit_errno(const char *msg, int eno);
 
 int main(void)
 {
@@ -11175,12 +11421,12 @@ int main(void)
 
     for (int i = 0; i < 1000000000; ++i) {
         if ((result = pthread_mutex_lock(&shminfo->mutex)) != 0)
-            exit_sys_errno("pthread_mutex_lock", result);
+            exit_errno("pthread_mutex_lock", result);
 
         ++shminfo->count;
 
         if ((result = pthread_mutex_unlock(&shminfo->mutex)) != 0)
-            exit_sys_errno("pthread_mutex_unlock", result);
+            exit_errno("pthread_mutex_unlock", result);
     }
 
     printf("Press ENTER to exit...\n");
@@ -11202,7 +11448,7 @@ void exit_sys(const char *msg)
     exit(EXIT_FAILURE);
 }
 
-void exit_sys_errno(const char *msg, int eno)
+void exit_errno(const char *msg, int eno)
 {
     fprintf(stderr, "%s: %s\n", msg, strerror(eno));
 
@@ -11433,7 +11679,7 @@ void exit_sys_errno(const char *msg, int eno)
 
 void *thread_proc1(void *param);
 void *thread_proc2(void *param);
-void exit_sys_errno(const char *msg, int eno);
+void exit_errno(const char *msg, int eno);
 
 pthread_mutex_t g_mutex = PTHREAD_MUTEX_INITIALIZER;
 pthread_cond_t g_cond = PTHREAD_COND_INITIALIZER;
@@ -11446,22 +11692,22 @@ int main(void)
     int result;
 
     if ((result = pthread_create(&tid1, NULL, thread_proc1, NULL)) != 0)
-        exit_sys_errno("pthread_create", result);
+        exit_errno("pthread_create", result);
 
     if ((result = pthread_create(&tid2, NULL, thread_proc2, NULL)) != 0)
-        exit_sys_errno("pthread_create", result);
+        exit_errno("pthread_create", result);
 
     if ((result = pthread_join(tid1, NULL)) != 0)
-        exit_sys_errno("pthread_join", result);
+        exit_errno("pthread_join", result);
 
     if ((result = pthread_join(tid2, NULL)) != 0)
-        exit_sys_errno("pthread_join", result);
+        exit_errno("pthread_join", result);
 
     if ((result = pthread_mutex_destroy(&g_mutex)) != 0)
-        exit_sys_errno("pthread_mutex_destroy", result);
+        exit_errno("pthread_mutex_destroy", result);
 
     if ((result = pthread_cond_destroy(&g_cond)) != 0)
-        exit_sys_errno("pthread_cond_destroy", result);
+        exit_errno("pthread_cond_destroy", result);
 
     return 0;
 }
@@ -11474,15 +11720,15 @@ void *thread_proc1(void *param)
     getchar();
 
     if ((result = pthread_mutex_lock(&g_mutex)) != 0)
-        exit_sys_errno("pthread_mutex_lock", result);
+        exit_errno("pthread_mutex_lock", result);
 
     g_flag = 1;
 
     if ((result = pthread_cond_signal(&g_cond)) != 0)
-        exit_sys_errno("pthread_cond_signal", result);
+        exit_errno("pthread_cond_signal", result);
 
     if ((result = pthread_mutex_unlock(&g_mutex)) != 0)
-        exit_sys_errno("pthread_mutex_unlock", result);
+        exit_errno("pthread_mutex_unlock", result);
 
     printf("Thread1 continues...\n");
 
@@ -11494,18 +11740,18 @@ void *thread_proc2(void *param)
     int result;
 
     if ((result = pthread_mutex_lock(&g_mutex)) != 0)
-        exit_sys_errno("pthread_mutex_lock", result);
+        exit_errno("pthread_mutex_lock", result);
 
     printf("Thread2 locked mutex\n");
 
     while (g_flag != 1) {
         printf("Thread2 is waiting at the condition variable...\n");
         if ((result = pthread_cond_wait(&g_cond, &g_mutex)) != 0)
-            exit_sys_errno("pthread_cond_wait", result);
+            exit_errno("pthread_cond_wait", result);
     }
 
     if ((result = pthread_mutex_unlock(&g_mutex)) != 0)
-        exit_sys_errno("pthread_mutex_unlock", result);
+        exit_errno("pthread_mutex_unlock", result);
 
     printf("Thread2 unlocked mutex\n");
 
@@ -11514,7 +11760,7 @@ void *thread_proc2(void *param)
     return NULL;
 }
 
-void exit_sys_errno(const char *msg, int eno)
+void exit_errno(const char *msg, int eno)
 {
     fprintf(stderr, "%s: %s\n", msg, strerror(eno));
 
@@ -11703,7 +11949,7 @@ void exit_sys_errno(const char *msg, int eno)
 
 void *thread_producer(void *param);
 void *thread_consumer(void *param);
-void exit_sys_errno(const char *msg, int eno);
+void exit_errno(const char *msg, int eno);
 
 int g_shared;
 
@@ -11713,16 +11959,16 @@ int main(void)
     int result;
 
     if ((result = pthread_create(&tid1, NULL, thread_producer, NULL)) != 0)
-        exit_sys_errno("pthread_create", result);
+        exit_errno("pthread_create", result);
 
     if ((result = pthread_create(&tid2, NULL, thread_consumer, NULL)) != 0)
-        exit_sys_errno("pthread_create", result);
+        exit_errno("pthread_create", result);
 
     if ((result = pthread_join(tid1, NULL)) != 0)
-        exit_sys_errno("pthread_join", result);
+        exit_errno("pthread_join", result);
 
     if ((result = pthread_join(tid2, NULL)) != 0)
-        exit_sys_errno("pthread_join", result);
+        exit_errno("pthread_join", result);
 
     return 0;
 }
@@ -11766,7 +12012,7 @@ void *thread_consumer(void *param)
     return NULL;
 }
 
-void exit_sys_errno(const char *msg, int eno)
+void exit_errno(const char *msg, int eno)
 {
     fprintf(stderr, "%s: %s\n", msg, strerror(eno));
 
@@ -11853,7 +12099,7 @@ void exit_sys_errno(const char *msg, int eno)
 
 void *thread_producer(void *param);
 void *thread_consumer(void *param);
-void exit_sys_errno(const char *msg, int eno);
+void exit_errno(const char *msg, int eno);
 
 pthread_mutex_t g_mutex;
 pthread_cond_t g_cond_producer;
@@ -11868,34 +12114,34 @@ int main(void)
     int result;
 
     if ((result = pthread_mutex_init(&g_mutex, NULL)) != 0)
-        exit_sys_errno("pthread_mutex_init", result);
+        exit_errno("pthread_mutex_init", result);
 
     if ((result = pthread_cond_init(&g_cond_producer, NULL)) != 0)
-        exit_sys_errno("pthread_cond_init", result);
+        exit_errno("pthread_cond_init", result);
 
     if ((result = pthread_cond_init(&g_cond_consumer, NULL)) != 0)
-        exit_sys_errno("pthread_cond_init", result);
+        exit_errno("pthread_cond_init", result);
 
     if ((result = pthread_create(&tid1, NULL, thread_producer, NULL)) != 0)
-        exit_sys_errno("pthread_create", result);
+        exit_errno("pthread_create", result);
 
     if ((result = pthread_create(&tid2, NULL, thread_consumer, NULL)) != 0)
-        exit_sys_errno("pthread_create", result);
+        exit_errno("pthread_create", result);
 
     if ((result = pthread_join(tid1, NULL)) != 0)
-        exit_sys_errno("pthread_join", result);
+        exit_errno("pthread_join", result);
 
     if ((result = pthread_join(tid2, NULL)) != 0)
-        exit_sys_errno("pthread_join", result);
+        exit_errno("pthread_join", result);
 
     if ((result = pthread_cond_destroy(&g_cond_consumer)) != 0)
-        exit_sys_errno("pthread_cond_destroy", result);
+        exit_errno("pthread_cond_destroy", result);
 
     if ((result = pthread_cond_destroy(&g_cond_producer)) != 0)
-        exit_sys_errno("pthread_cond_destroy", result);
+        exit_errno("pthread_cond_destroy", result);
 
     if ((result = pthread_mutex_destroy(&g_mutex)) != 0)
-        exit_sys_errno("pthread_mutex_destroy", result);
+        exit_errno("pthread_mutex_destroy", result);
 
     return 0;
 }
@@ -11913,20 +12159,20 @@ void *thread_producer(void *param)
         usleep(rand_r(&seed) % 300000);
 
         if ((result = pthread_mutex_lock(&g_mutex)) != 0)
-            exit_sys_errno("pthread_mutex_lock", result);
+            exit_errno("pthread_mutex_lock", result);
 
         while (g_flag == 1)
             if ((result = pthread_cond_wait(&g_cond_producer, &g_mutex)) != 0)
-                exit_sys_errno("pthread_cond_wait", result);
+                exit_errno("pthread_cond_wait", result);
 
         g_shared = val;
         g_flag = 1;
 
         if ((result = pthread_cond_signal(&g_cond_consumer)) != 0)
-            exit_sys_errno("pthread_cond_signal", result);
+            exit_errno("pthread_cond_signal", result);
 
         if ((result = pthread_mutex_unlock(&g_mutex)) != 0)
-            exit_sys_errno("pthread_mutex_unlock", result);
+            exit_errno("pthread_mutex_unlock", result);
 
         if (val == 99)
             break;
@@ -11946,20 +12192,20 @@ void *thread_consumer(void *param)
 
     for (;;) {
         if ((result = pthread_mutex_lock(&g_mutex)) != 0)
-            exit_sys_errno("pthread_mutex_lock", result);
+            exit_errno("pthread_mutex_lock", result);
 
         while (g_flag == 0)
             if ((result = pthread_cond_wait(&g_cond_consumer, &g_mutex)) != 0)
-                exit_sys_errno("pthread_cond_wait", result);
+                exit_errno("pthread_cond_wait", result);
 
         val = g_shared;
         g_flag = 0;
 
         if ((result = pthread_cond_signal(&g_cond_producer)) != 0)
-            exit_sys_errno("pthread_cond_signal", result);
+            exit_errno("pthread_cond_signal", result);
 
         if ((result = pthread_mutex_unlock(&g_mutex)) != 0)
-            exit_sys_errno("pthread_mutex_unlock", result);
+            exit_errno("pthread_mutex_unlock", result);
 
         usleep(rand_r(&seed) % 300000);
         printf("%d ", val);
@@ -11972,7 +12218,7 @@ void *thread_consumer(void *param)
     return NULL;
 }
 
-void exit_sys_errno(const char *msg, int eno)
+void exit_errno(const char *msg, int eno)
 {
     fprintf(stderr, "%s: %s\n", msg, strerror(eno));
 
@@ -12020,7 +12266,7 @@ void exit_sys_errno(const char *msg, int eno)
 
 void *thread_producer(void *param);
 void *thread_consumer(void *param);
-void exit_sys_errno(const char *msg, int eno);
+void exit_errno(const char *msg, int eno);
 
 pthread_mutex_t g_mutex;
 pthread_cond_t g_cond_producer;
@@ -12037,34 +12283,34 @@ int main(void)
     int result;
 
     if ((result = pthread_mutex_init(&g_mutex, NULL)) != 0)
-        exit_sys_errno("pthread_mutex_init", result);
+        exit_errno("pthread_mutex_init", result);
 
     if ((result = pthread_cond_init(&g_cond_producer, NULL)) != 0)
-        exit_sys_errno("pthread_cond_init", result);
+        exit_errno("pthread_cond_init", result);
 
     if ((result = pthread_cond_init(&g_cond_consumer, NULL)) != 0)
-        exit_sys_errno("pthread_cond_init", result);
+        exit_errno("pthread_cond_init", result);
 
     if ((result = pthread_create(&tid1, NULL, thread_producer, NULL)) != 0)
-        exit_sys_errno("pthread_create", result);
+        exit_errno("pthread_create", result);
 
     if ((result = pthread_create(&tid2, NULL, thread_consumer, NULL)) != 0)
-        exit_sys_errno("pthread_create", result);
+        exit_errno("pthread_create", result);
 
     if ((result = pthread_join(tid1, NULL)) != 0)
-        exit_sys_errno("pthread_join", result);
+        exit_errno("pthread_join", result);
 
     if ((result = pthread_join(tid2, NULL)) != 0)
-        exit_sys_errno("pthread_join", result);
+        exit_errno("pthread_join", result);
 
     if ((result = pthread_cond_destroy(&g_cond_consumer)) != 0)
-        exit_sys_errno("pthread_cond_destroy", result);
+        exit_errno("pthread_cond_destroy", result);
 
     if ((result = pthread_cond_destroy(&g_cond_producer)) != 0)
-        exit_sys_errno("pthread_cond_destroy", result);
+        exit_errno("pthread_cond_destroy", result);
 
     if ((result = pthread_mutex_destroy(&g_mutex)) != 0)
-        exit_sys_errno("pthread_mutex_destroy", result);
+        exit_errno("pthread_mutex_destroy", result);
 
     return 0;
 }
@@ -12082,21 +12328,21 @@ void *thread_producer(void *param)
         usleep(rand_r(&seed) % 300000);
 
         if ((result = pthread_mutex_lock(&g_mutex)) != 0)
-            exit_sys_errno("pthread_mutex_lock", result);
+            exit_errno("pthread_mutex_lock", result);
 
         while (g_count == QUEUE_SIZE)
             if ((result = pthread_cond_wait(&g_cond_producer, &g_mutex)) != 0)
-                exit_sys_errno("pthread_cond_wait", result);
+                exit_errno("pthread_cond_wait", result);
 
         g_queue[g_tail++] = val;
         g_tail %= QUEUE_SIZE;
         ++g_count;
 
         if ((result = pthread_cond_signal(&g_cond_consumer)) != 0)
-            exit_sys_errno("pthread_cond_signal", result);
+            exit_errno("pthread_cond_signal", result);
 
         if ((result = pthread_mutex_unlock(&g_mutex)) != 0)
-            exit_sys_errno("pthread_mutex_unlock", result);
+            exit_errno("pthread_mutex_unlock", result);
 
         if (val == 99)
             break;
@@ -12116,21 +12362,21 @@ void *thread_consumer(void *param)
 
     for (;;) {
         if ((result = pthread_mutex_lock(&g_mutex)) != 0)
-            exit_sys_errno("pthread_mutex_lock", result);
+            exit_errno("pthread_mutex_lock", result);
 
         while (g_count == 0)
             if ((result = pthread_cond_wait(&g_cond_consumer, &g_mutex)) != 0)
-                exit_sys_errno("pthread_cond_wait", result);
+                exit_errno("pthread_cond_wait", result);
 
         val = g_queue[g_head++];
         g_head %= QUEUE_SIZE;
         --g_count;
 
         if ((result = pthread_cond_signal(&g_cond_producer)) != 0)
-            exit_sys_errno("pthread_cond_signal", result);
+            exit_errno("pthread_cond_signal", result);
 
         if ((result = pthread_mutex_unlock(&g_mutex)) != 0)
-            exit_sys_errno("pthread_mutex_unlock", result);
+            exit_errno("pthread_mutex_unlock", result);
 
         usleep(rand_r(&seed) % 300000);
         printf("%d ", val);
@@ -12143,7 +12389,7 @@ void *thread_consumer(void *param)
     return NULL;
 }
 
-void exit_sys_errno(const char *msg, int eno)
+void exit_errno(const char *msg, int eno)
 {
     fprintf(stderr, "%s: %s\n", msg, strerror(eno));
 
@@ -12247,7 +12493,7 @@ typedef struct tagSHARED_INFO {
 #include "sharing.h"
 
 void exit_sys(const char *msg);
-void exit_sys_errno(const char *msg, int eno);
+void exit_errno(const char *msg, int eno);
 
 int main(void)
 {
@@ -12271,31 +12517,31 @@ int main(void)
         exit_sys("mmap");
 
     if ((result = pthread_mutexattr_init(&mattr)) != 0)
-        exit_sys_errno("pthread_mutexattr_init", result);
+        exit_errno("pthread_mutexattr_init", result);
 
     if ((result = pthread_mutexattr_setpshared(&mattr, PTHREAD_PROCESS_SHARED)) != 0)
-        exit_sys_errno("pthread_mutexattr_setpshared", result);
+        exit_errno("pthread_mutexattr_setpshared", result);
 
     if ((result = pthread_mutex_init(&shminfo->mutex, &mattr)) != 0)
-        exit_sys_errno("pthread_mutex_init", result);
+        exit_errno("pthread_mutex_init", result);
 
     if ((result = pthread_mutexattr_destroy(&mattr)) != 0)
-        exit_sys_errno("pthread_mutexattr_destroy", result);
+        exit_errno("pthread_mutexattr_destroy", result);
 
     if ((result = pthread_condattr_init(&cattr)) != 0)
-        exit_sys_errno("pthread_condattr_init", result);
+        exit_errno("pthread_condattr_init", result);
 
     if ((result = pthread_condattr_setpshared(&cattr, PTHREAD_PROCESS_SHARED)) != 0)
-        exit_sys_errno("pthread_condattrattr_setpshared", result);
+        exit_errno("pthread_condattrattr_setpshared", result);
 
     if ((result = pthread_cond_init(&shminfo->cond_producer, &cattr)) != 0)
-        exit_sys_errno("pthread_cond_init", result);
+        exit_errno("pthread_cond_init", result);
 
     if ((result = pthread_cond_init(&shminfo->cond_consumer, &cattr)) != 0)
-        exit_sys_errno("pthread_cond_init", result);
+        exit_errno("pthread_cond_init", result);
 
     if ((result = pthread_condattr_destroy(&cattr)) != 0)
-        exit_sys_errno("pthread_condattr_destroy", result);
+        exit_errno("pthread_condattr_destroy", result);
 
     shminfo->count = 0;
     shminfo->head = 0;
@@ -12306,21 +12552,21 @@ int main(void)
         usleep(rand() % 300000);
 
         if ((result = pthread_mutex_lock(&shminfo->mutex)) != 0)
-            exit_sys_errno("pthread_mutex_lock", result);
+            exit_errno("pthread_mutex_lock", result);
 
         while (shminfo->count == QUEUE_SIZE)
             if ((result = pthread_cond_wait(&shminfo->cond_producer, &shminfo->mutex)) != 0)
-                exit_sys_errno("pthread_cond_wait", result);
+                exit_errno("pthread_cond_wait", result);
 
         shminfo->queue[shminfo->tail++] = val;
         shminfo->tail %= QUEUE_SIZE;
         ++shminfo->count;
 
         if ((result = pthread_mutex_unlock(&shminfo->mutex)) != 0)
-            exit_sys_errno("pthread_mutex_unlock", result);
+            exit_errno("pthread_mutex_unlock", result);
 
         if ((result = pthread_cond_signal(&shminfo->cond_consumer)) != 0)
-            exit_sys_errno("pthread_cond_signal", result);
+            exit_errno("pthread_cond_signal", result);
 
         if (val == 99)
             break;
@@ -12328,23 +12574,23 @@ int main(void)
     }
 
     if ((result = pthread_mutex_lock(&shminfo->mutex)) != 0)
-            exit_sys_errno("pthread_mutex_lock", result);
+            exit_errno("pthread_mutex_lock", result);
 
     while (shminfo->count != 0 )
         if ((result = pthread_cond_wait(&shminfo->cond_producer, &shminfo->mutex)) != 0)
-            exit_sys_errno("pthread_cond_wait", result);
+            exit_errno("pthread_cond_wait", result);
 
     if ((result = pthread_mutex_unlock(&shminfo->mutex)) != 0)
-        exit_sys_errno("pthread_mutex_unlock", result);
+        exit_errno("pthread_mutex_unlock", result);
 
     if ((result = pthread_cond_destroy(&shminfo->cond_consumer)) != 0)
-        exit_sys_errno("pthread_cond_destroy", result);
+        exit_errno("pthread_cond_destroy", result);
 
     if ((result = pthread_cond_destroy(&shminfo->cond_producer)) != 0)
-        exit_sys_errno("pthread_cond_destroy", result);
+        exit_errno("pthread_cond_destroy", result);
 
     if ((result = pthread_mutex_destroy(&shminfo->mutex)) != 0)
-        exit_sys_errno("pthread_mutex_destroy", result);
+        exit_errno("pthread_mutex_destroy", result);
 
     if (munmap(shminfo, sizeof(SHARED_INFO)) == -1)
         exit_sys("munmap");
@@ -12363,7 +12609,7 @@ void exit_sys(const char *msg)
     exit(EXIT_FAILURE);
 }
 
-void exit_sys_errno(const char *msg, int eno)
+void exit_errno(const char *msg, int eno)
 {
     fprintf(stderr, "%s: %s\n", msg, strerror(eno));
 
@@ -12384,7 +12630,7 @@ void exit_sys_errno(const char *msg, int eno)
 #include "sharing.h"
 
 void exit_sys(const char *msg);
-void exit_sys_errno(const char *msg, int eno);
+void exit_errno(const char *msg, int eno);
 
 int main(void)
 {
@@ -12404,11 +12650,11 @@ int main(void)
 
     for (;;) {
         if ((result = pthread_mutex_lock(&shminfo->mutex)) != 0)
-            exit_sys_errno("pthread_mutex_lock", result);
+            exit_errno("pthread_mutex_lock", result);
 
         while (shminfo->count == 0)
             if ((result = pthread_cond_wait(&shminfo->cond_consumer, &shminfo->mutex)) != 0)
-                exit_sys_errno("pthread_cond_wait", result);
+                exit_errno("pthread_cond_wait", result);
 
         val = shminfo->queue[shminfo->head++];
         shminfo->head %= QUEUE_SIZE;
@@ -12418,10 +12664,10 @@ int main(void)
         fflush(stdout);
 
         if ((result = pthread_mutex_unlock(&shminfo->mutex)) != 0)
-            exit_sys_errno("pthread_mutex_unlock", result);
+            exit_errno("pthread_mutex_unlock", result);
 
         if ((result = pthread_cond_signal(&shminfo->cond_producer)) != 0)
-            exit_sys_errno("pthread_cond_signal", result);
+            exit_errno("pthread_cond_signal", result);
 
         usleep(rand() % 300000);
 
@@ -12431,7 +12677,7 @@ int main(void)
     printf("\n");
 
     if ((result = pthread_cond_signal(&shminfo->cond_producer)) != 0)
-            exit_sys_errno("pthread_cond_signal", result);
+            exit_errno("pthread_cond_signal", result);
 
     if (munmap(shminfo, sizeof(SHARED_INFO)) == -1)
         exit_sys("munmap");
@@ -12447,7 +12693,7 @@ void exit_sys(const char *msg)
     exit(EXIT_FAILURE);
 }
 
-void exit_sys_errno(const char *msg, int eno)
+void exit_errno(const char *msg, int eno)
 {
     fprintf(stderr, "%s: %s\n", msg, strerror(eno));
 
@@ -12596,7 +12842,7 @@ void exit_sys_errno(const char *msg, int eno)
 void *thread_proc1(void *param);
 void *thread_proc2(void *param);
 void exit_sys(const char *msg);
-void exit_sys_errno(const char *msg, int eno);
+void exit_errno(const char *msg, int eno);
 
 sem_t g_sem;
 int g_count = 0;
@@ -12610,16 +12856,16 @@ int main(void)
         exit_sys("sem_init");
 
     if ((result = pthread_create(&tid1, NULL, thread_proc1, NULL)) != 0)
-        exit_sys_errno("pthread_create", result);
+        exit_errno("pthread_create", result);
 
     if ((result = pthread_create(&tid2, NULL, thread_proc2, NULL)) != 0)
-        exit_sys_errno("pthread_create", result);
+        exit_errno("pthread_create", result);
 
     if ((result = pthread_join(tid1, NULL)) != 0)
-        exit_sys_errno("pthread_join", result);
+        exit_errno("pthread_join", result);
 
     if ((result = pthread_join(tid2, NULL)) != 0)
-        exit_sys_errno("pthread_join", result);
+        exit_errno("pthread_join", result);
 
     if (sem_destroy(&g_sem) == -1)
         exit_sys("sem_destroy");
@@ -12665,7 +12911,7 @@ void exit_sys(const char *msg)
     exit(EXIT_FAILURE);
 }
 
-void exit_sys_errno(const char *msg, int eno)
+void exit_errno(const char *msg, int eno)
 {
     fprintf(stderr, "%s: %s\n", msg, strerror(eno));
 
@@ -12715,7 +12961,7 @@ void assign_resource(THREAD_INFO *ti);
 void do_with_resource(THREAD_INFO *ti, int nresource);
 void *thread_proc(void *param);
 void exit_sys(const char *msg);
-void exit_sys_errno(const char *msg, int eno);
+void exit_errno(const char *msg, int eno);
 
 RESOURCES g_resources;
 
@@ -12732,7 +12978,7 @@ int main(void)
     if ((sem_init(&g_resources.sem, 0, NRESOURCES)) == -1)
         exit_sys("sem_init");
     if ((result = pthread_mutex_init(&g_resources.mutex, NULL)) != 0)
-        exit_sys_errno("pthread_mutex_init", result);
+        exit_errno("pthread_mutex_init", result);
 
     for (int i = 0; i < NTHREADS; ++i) {
         if ((threads_info[i] = (THREAD_INFO *)malloc(sizeof(THREAD_INFO))) == NULL) {
@@ -12742,17 +12988,17 @@ int main(void)
         snprintf(threads_info[i]->name, 32, "Thread-%d", i + 1);
         threads_info[i]->seed = rand();
         if ((result = pthread_create(&threads_info[i]->tid, NULL, thread_proc, threads_info[i])) != 0)
-            exit_sys_errno("pthread_create", result);
+            exit_errno("pthread_create", result);
     }
 
     for (int i = 0; i < NTHREADS; ++i) {
         if ((result = pthread_join(threads_info[i]->tid, NULL)) != 0)
-            exit_sys_errno("pthread_join", result);
+            exit_errno("pthread_join", result);
         free(threads_info[i]);
     }
 
     if ((result = pthread_mutex_destroy(&g_resources.mutex)) != 0)
-        exit_sys_errno("pthread_mutex_destroy", result);
+        exit_errno("pthread_mutex_destroy", result);
 
     if (sem_destroy(&g_resources.sem) == -1)
         exit_sys("sem_destroy");
@@ -12769,7 +13015,7 @@ void assign_resource(THREAD_INFO *ti)
         exit_sys("sem_wait");
 
     if ((result = pthread_mutex_lock(&g_resources.mutex)) != 0)
-        exit_sys_errno("pthread_mutex_lock", result);
+        exit_errno("pthread_mutex_lock", result);
 
     for (i = 0; i < NRESOURCES; ++i)
         if (!g_resources.useflags[i]) {
@@ -12778,19 +13024,19 @@ void assign_resource(THREAD_INFO *ti)
         }
 
     if ((result = pthread_mutex_unlock(&g_resources.mutex)) != 0)
-        exit_sys_errno("pthread_mutex_unlock", result);
+        exit_errno("pthread_mutex_unlock", result);
 
     printf("%s thread acquired resource \"%d\"\n", ti->name, i + 1);
 
     do_with_resource(ti, i + 1);
 
     if ((result = pthread_mutex_lock(&g_resources.mutex)) != 0)
-        exit_sys_errno("pthread_mutex_lock", result);
+        exit_errno("pthread_mutex_lock", result);
 
     g_resources.useflags[i] = 0;
 
     if ((result = pthread_mutex_unlock(&g_resources.mutex)) != 0)
-        exit_sys_errno("pthread_mutex_unlock", result);
+        exit_errno("pthread_mutex_unlock", result);
 
     printf("%s thread released resource \"%d\"\n", ti->name, i + 1);
 
@@ -12823,7 +13069,7 @@ void exit_sys(const char *msg)
     exit(EXIT_FAILURE);
 }
 
-void exit_sys_errno(const char *msg, int eno)
+void exit_errno(const char *msg, int eno)
 {
     fprintf(stderr, "%s: %s\n", msg, strerror(eno));
 
@@ -12888,7 +13134,7 @@ void *thread_producer(void *param);
 void *thread_consumer(void *param);
 
 void exit_sys(const char *msg);
-void exit_sys_errno(const char *msg, int eno);
+void exit_errno(const char *msg, int eno);
 
 sem_t g_sem_producer;
 sem_t g_sem_consumer;
@@ -12907,16 +13153,16 @@ int main(void)
         exit_sys("sem_init");
 
     if ((result = pthread_create(&tid1, NULL, thread_producer, NULL)) != 0)
-        exit_sys_errno("pthread_create", result);
+        exit_errno("pthread_create", result);
 
     if ((result = pthread_create(&tid2, NULL, thread_consumer, NULL)) != 0)
-        exit_sys_errno("pthread_create", result);
+        exit_errno("pthread_create", result);
 
     if ((result = pthread_join(tid1, NULL)) != 0)
-        exit_sys_errno("pthread_join", result);
+        exit_errno("pthread_join", result);
 
     if ((result = pthread_join(tid2, NULL)) != 0)
-        exit_sys_errno("pthread_join", result);
+        exit_errno("pthread_join", result);
 
     if (sem_destroy(&g_sem_consumer) == -1)
         exit_sys("sem_destroy");
@@ -12987,7 +13233,7 @@ void exit_sys(const char *msg)
     exit(EXIT_FAILURE);
 }
 
-void exit_sys_errno(const char *msg, int eno)
+void exit_errno(const char *msg, int eno)
 {
     fprintf(stderr, "%s: %s\n", msg, strerror(eno));
 
@@ -13137,7 +13383,7 @@ int destroy_squeue(SYNC_QUEUE *sq)
 void *thread_producer(void *param);
 void *thread_consumer(void *param);
 void exit_sys(const char *msg);
-void exit_sys_errno(const char *msg, int eno);
+void exit_errno(const char *msg, int eno);
 
 int main(void)
 {
@@ -13149,16 +13395,16 @@ int main(void)
         exit_sys("init_squeue");
 
     if ((result = pthread_create(&tid1, NULL, thread_producer, sd)) != 0)
-        exit_sys_errno("pthread_create", result);
+        exit_errno("pthread_create", result);
 
     if ((result = pthread_create(&tid2, NULL, thread_consumer, sd)) != 0)
-        exit_sys_errno("pthread_create", result);
+        exit_errno("pthread_create", result);
 
     if ((result = pthread_join(tid1, NULL)) != 0)
-        exit_sys_errno("pthread_join", result);
+        exit_errno("pthread_join", result);
 
     if ((result = pthread_join(tid2, NULL)) != 0)
-        exit_sys_errno("pthread_join", result);
+        exit_errno("pthread_join", result);
 
     if (destroy_squeue(sd) == -1)
         exit_sys("destroy_squeue");
@@ -13218,7 +13464,7 @@ void exit_sys(const char *msg)
     exit(EXIT_FAILURE);
 }
 
-void exit_sys_errno(const char *msg, int eno)
+void exit_errno(const char *msg, int eno)
 {
     fprintf(stderr, "%s: %s\n", msg, strerror(eno));
 
@@ -13271,7 +13517,7 @@ typedef struct tagSHARED_INFO {
 #include "sharing.h"
 
 void exit_sys(const char *msg);
-void exit_sys_errno(const char *msg, int eno);
+void exit_errno(const char *msg, int eno);
 
 int main(void)
 {
@@ -13341,7 +13587,7 @@ void exit_sys(const char *msg)
     exit(EXIT_FAILURE);
 }
 
-void exit_sys_errno(const char *msg, int eno)
+void exit_errno(const char *msg, int eno)
 {
     fprintf(stderr, "%s: %s\n", msg, strerror(eno));
 
@@ -13361,7 +13607,7 @@ void exit_sys_errno(const char *msg, int eno)
 #include "sharing.h"
 
 void exit_sys(const char *msg);
-void exit_sys_errno(const char *msg, int eno);
+void exit_errno(const char *msg, int eno);
 
 int main(void)
 {
@@ -13412,7 +13658,7 @@ void exit_sys(const char *msg)
     exit(EXIT_FAILURE);
 }
 
-void exit_sys_errno(const char *msg, int eno)
+void exit_errno(const char *msg, int eno)
 {
     fprintf(stderr, "%s: %s\n", msg, strerror(eno));
 
@@ -14579,7 +14825,7 @@ void exit_sys(const char *msg)
     dönmektedir. Örneğin:
 
     if ((result = pthread_barrier_init(&g_barrier, NULL, 3)) != 0)
-        exit_sys_errno("pthread_barrier_init", result);
+        exit_errno("pthread_barrier_init", result);
 
     Barrier nesnelerine statik düzeyde makroyla ilk değer verilememektedir.
 
@@ -14600,13 +14846,13 @@ void exit_sys(const char *msg)
     kontrolü aşağıdaki gibi yapılabilir:
 
     if ((result = pthread_barrier_wait(&g_barrier)) != 0 && result != PTHREAD_BARRIER_SERIAL_THREAD)
-        exit_sys_errno("pthread_barrier_wait", result);
+        exit_errno("pthread_barrier_wait", result);
 
     Tabii thread'lerden birinde bu birleştirme işlemi yapılacaksa ayrıca yine fonksiyonun geri dönüş değerinin kontrol edilmesi 
     gerekir. Örneğin:
 
     if ((result = pthread_barrier_wait(&g_barrier)) != 0 && result != PTHREAD_BARRIER_SERIAL_THREAD)
-        exit_sys_errno("pthread_barrier_wait", result);
+        exit_errno("pthread_barrier_wait", result);
 
     if (result == PTHREAD_BARRIER_SERIAL_THREAD) {
         /* birleştirme işlemi */
@@ -14619,7 +14865,7 @@ void exit_sys(const char *msg)
             /* birleştirme işlemi */
         }
         else
-            exit_sys_errno("pthread_barrier_wait", result);
+            exit_errno("pthread_barrier_wait", result);
 
     Barrier nesnesi açıldıktan sonra yeniden otomatik olarak pthread_barrier_init fonksiyonu çağrılmış gibi ilk durumuna
     gelmektedir.
@@ -14637,7 +14883,7 @@ void exit_sys(const char *msg)
     Örneğin:
 
     if ((result = pthread_barrier_destroy(&g_barrier)) != 0)
-        exit_sys_errno("pthread_barrier_destroy", result);
+        exit_errno("pthread_barrier_destroy", result);
 
     5) Barrier nesneleri için tek bir özellik bilgisi vardır. O da nesnenin proseslerarasında kullanılıp kullanılmayacağını 
     belirtmektedir. Default durumda (yani pthread_barrier_init fonksiyonunun ikinci parametresi NULL geçildiğinde) nesne 
@@ -14662,16 +14908,16 @@ void exit_sys(const char *msg)
     ...
 
     if ((result = pthread_barrierattr_init(&battr)) != 0)
-        exit_sys_errno("pthread_barrierattr_init", result);
+        exit_errno("pthread_barrierattr_init", result);
 
     if ((result = pthread_barrierattr_setpshared(&battr, PTHREAD_PROCESS_SHARED)) != 0)
-        exit_sys_errno("pthread_barrierattr_setpshared", result);
+        exit_errno("pthread_barrierattr_setpshared", result);
 
     if ((result = pthread_barrier_init(&g_barrier, &battr, 3)) != 0)
-        exit_sys_errno("pthread_barrier_init", result);
+        exit_errno("pthread_barrier_init", result);
 
     if ((result = pthread_barrierattr_destroy(&battr)) != 0)
-        exit_sys_errno("pthread_barrierattr_destroy", result);
+        exit_errno("pthread_barrierattr_destroy", result);
 
     Tabii barrier nesnesini proseslerarasında kullanabilmek için nesneyi yine paylaşılan bellek alanında oluşturmak gerekir. 
 ---------------------------------------------------------------------------------------------------------------------------*/
@@ -14690,7 +14936,7 @@ void exit_sys(const char *msg)
 void *thread_proc1(void *param);
 void *thread_proc2(void *param);
 void *thread_proc3(void *param);
-void exit_sys_errno(const char *msg, int eno);
+void exit_errno(const char *msg, int eno);
 
 pthread_barrier_t g_barrier;
 
@@ -14700,28 +14946,28 @@ int main(void)
     int result;
 
     if ((result = pthread_barrier_init(&g_barrier, NULL, 3)) != 0)
-        exit_sys_errno("pthread_barrier_init", result);
+        exit_errno("pthread_barrier_init", result);
 
     if ((result = pthread_create(&tid1, NULL, thread_proc1, NULL)) != 0)
-        exit_sys_errno("pthread_create", result);
+        exit_errno("pthread_create", result);
 
     if ((result = pthread_create(&tid2, NULL, thread_proc2, NULL)) != 0)
-        exit_sys_errno("pthread_create", result);
+        exit_errno("pthread_create", result);
 
     if ((result = pthread_create(&tid3, NULL, thread_proc3, NULL)) != 0)
-        exit_sys_errno("pthread_create", result);
+        exit_errno("pthread_create", result);
 
     if ((result = pthread_join(tid1, NULL)) != 0)
-        exit_sys_errno("pthread_join", result);
+        exit_errno("pthread_join", result);
 
     if ((result = pthread_join(tid2, NULL)) != 0)
-        exit_sys_errno("pthread_join", result);
+        exit_errno("pthread_join", result);
 
     if ((result = pthread_join(tid3, NULL)) != 0)
-        exit_sys_errno("pthread_join", result);
+        exit_errno("pthread_join", result);
 
     if ((result = pthread_barrier_destroy(&g_barrier)) != 0)
-        exit_sys_errno("pthread_barrier_destroy", result);
+        exit_errno("pthread_barrier_destroy", result);
 
     return 0;
 }
@@ -14741,7 +14987,7 @@ void *thread_proc1(void *param)
     sleep(stime);
 
     if ((result = pthread_barrier_wait(&g_barrier)) != 0 && result != PTHREAD_BARRIER_SERIAL_THREAD)
-        exit_sys_errno("pthread_barrier_wait", result);
+        exit_errno("pthread_barrier_wait", result);
 
     if (result == PTHREAD_BARRIER_SERIAL_THREAD) {
         printf("thread1 returns with PTHREAD_BARRIER_SERIAL_THREAD\n");
@@ -14767,7 +15013,7 @@ void *thread_proc2(void *param)
     sleep(stime);
 
     if ((result = pthread_barrier_wait(&g_barrier)) != 0 && result != PTHREAD_BARRIER_SERIAL_THREAD)
-        exit_sys_errno("pthread_barrier_wait", result);
+        exit_errno("pthread_barrier_wait", result);
 
     if (result == PTHREAD_BARRIER_SERIAL_THREAD) {
         printf("thread2 returns with PTHREAD_BARRIER_SERIAL_THREAD\n");
@@ -14793,7 +15039,7 @@ void *thread_proc3(void *param)
     sleep(stime);
 
     if ((result = pthread_barrier_wait(&g_barrier)) != 0 && result != PTHREAD_BARRIER_SERIAL_THREAD)
-        exit_sys_errno("pthread_barrier_wait", result);
+        exit_errno("pthread_barrier_wait", result);
 
     if (result == PTHREAD_BARRIER_SERIAL_THREAD) {
         printf("thread3 returns with PTHREAD_BARRIER_SERIAL_THREAD\n");
@@ -14804,7 +15050,7 @@ void *thread_proc3(void *param)
     return NULL;
 }
 
-void exit_sys_errno(const char *msg, int eno)
+void exit_errno(const char *msg, int eno)
 {
     fprintf(stderr, "%s: %s\n", msg, strerror(eno));
 
@@ -15016,7 +15262,7 @@ int check(const int *nums)
     Örneğin:
 
     if ((result = pthread_spin_init(&g_spinlock, 0)) != 0)
-        exit_sys_errno("pthread_spin_init", result);
+        exit_errno("pthread_spin_init", result);
 
     3) Kritik kod pthread_spin_lock ve pthread_spin_unlock fonksiyonlarıyla oluşturulmaktadır. Fonksiyonların prototipleri 
     şöyledir:
@@ -15057,7 +15303,7 @@ int check(const int *nums)
     durumunda errno değerine geri dönmektedir. Örneğin:
 
     if ((result = pthread_spin_destroy(&g_spinlock)) != 0)
-        exit_sys_errno("pthread_spin_destroy", result);
+        exit_errno("pthread_spin_destroy", result);
 ---------------------------------------------------------------------------------------------------------------------------*/
 
 /*---------------------------------------------------------------------------------------------------------------------------
@@ -15098,7 +15344,7 @@ int check(const int *nums)
 
 void *thread_proc1(void *param);
 void *thread_proc2(void *param);
-void exit_sys_errno(const char *msg, int eno);
+void exit_errno(const char *msg, int eno);
 
 pthread_spinlock_t g_spinlock;
 int g_count;
@@ -15109,22 +15355,22 @@ int main(void)
     int result;
 
     if ((result = pthread_spin_init(&g_spinlock, 0)) != 0)
-        exit_sys_errno("pthread_spin_init", result);
+        exit_errno("pthread_spin_init", result);
 
     if ((result = pthread_create(&tid1, NULL, thread_proc1, NULL)) != 0)
-        exit_sys_errno("pthread_create", result);
+        exit_errno("pthread_create", result);
 
     if ((result = pthread_create(&tid2, NULL, thread_proc2, NULL)) != 0)
-        exit_sys_errno("pthread_create", result);
+        exit_errno("pthread_create", result);
 
     if ((result = pthread_join(tid1, NULL)) != 0)
-        exit_sys_errno("pthread_join", result);
+        exit_errno("pthread_join", result);
 
     if ((result = pthread_join(tid2, NULL)) != 0)
-        exit_sys_errno("pthread_join", result);
+        exit_errno("pthread_join", result);
 
     if ((result = pthread_spin_destroy(&g_spinlock)) != 0)
-        exit_sys_errno("pthread_spin_destroy", result);
+        exit_errno("pthread_spin_destroy", result);
 
     printf("%d\n", g_count);
 
@@ -15137,12 +15383,12 @@ void *thread_proc1(void *param)
 
     for (int i = 0; i < MAX_COUNT; ++i) {
         if ((result = pthread_spin_lock(&g_spinlock)) != 0)
-            exit_sys_errno("pthread_spin_lock", result);
+            exit_errno("pthread_spin_lock", result);
 
         ++g_count;
 
         if ((result = pthread_spin_unlock(&g_spinlock)) != 0)
-            exit_sys_errno("pthread_spin_unlock", result);
+            exit_errno("pthread_spin_unlock", result);
     }
 
     return NULL;
@@ -15154,18 +15400,18 @@ void *thread_proc2(void *param)
 
     for (int i = 0; i < MAX_COUNT; ++i) {
         if ((result = pthread_spin_lock(&g_spinlock)) != 0)
-            exit_sys_errno("pthread_spin_lock", result);
+            exit_errno("pthread_spin_lock", result);
 
         ++g_count;
 
         if ((result = pthread_spin_unlock(&g_spinlock)) != 0)
-            exit_sys_errno("pthread_spin_unlock", result);
+            exit_errno("pthread_spin_unlock", result);
     }
 
     return NULL;
 }
 
-void exit_sys_errno(const char *msg, int eno)
+void exit_errno(const char *msg, int eno)
 {
     fprintf(stderr, "%s: %s\n", msg, strerror(eno));
 
@@ -15183,7 +15429,7 @@ void exit_sys_errno(const char *msg, int eno)
 
 void *thread_proc1(void *param);
 void *thread_proc2(void *param);
-void exit_sys_errno(const char *msg, int eno);
+void exit_errno(const char *msg, int eno);
 
 pthread_mutex_t g_mutex;
 
@@ -15195,24 +15441,24 @@ int main(void)
     int result;
 
     if ((result = pthread_mutex_init(&g_mutex, NULL)) != 0)
-        exit_sys_errno("pthread_mutex_init", result);
+        exit_errno("pthread_mutex_init", result);
 
     if ((result = pthread_create(&tid1, NULL, thread_proc1, NULL)) != 0)
-        exit_sys_errno("pthread_create", result);
+        exit_errno("pthread_create", result);
 
     if ((result = pthread_create(&tid2, NULL, thread_proc2, NULL)) != 0)
-        exit_sys_errno("pthread_create", result);
+        exit_errno("pthread_create", result);
 
     if ((result = pthread_join(tid1, NULL)) != 0)
-        exit_sys_errno("pthread_join", result);
+        exit_errno("pthread_join", result);
 
     if ((result = pthread_join(tid2, NULL)) != 0)
-        exit_sys_errno("pthread_join", result);
+        exit_errno("pthread_join", result);
 
     printf("%d\n", g_count);
 
     if ((result = pthread_mutex_destroy(&g_mutex)) != 0)
-        exit_sys_errno("pthread_mutex_destroy", result);
+        exit_errno("pthread_mutex_destroy", result);
 
     return 0;
 }
@@ -15223,12 +15469,12 @@ void *thread_proc1(void *param)
 
     for (int i = 0; i < MAX_COUNT; ++i) {
         if ((result = pthread_mutex_lock(&g_mutex)) != 0)
-            exit_sys_errno("pthread_mutex_lock", result);
+            exit_errno("pthread_mutex_lock", result);
 
         ++g_count;
 
         if ((result = pthread_mutex_unlock(&g_mutex)) != 0)
-            exit_sys_errno("pthread_mutex_unlock", result);
+            exit_errno("pthread_mutex_unlock", result);
     }
 
     return NULL;
@@ -15240,18 +15486,18 @@ void *thread_proc2(void *param)
 
     for (int i = 0; i < MAX_COUNT; ++i) {
         if ((result = pthread_mutex_lock(&g_mutex)) != 0)
-                exit_sys_errno("pthread_mutex_lock", result);
+                exit_errno("pthread_mutex_lock", result);
 
             ++g_count;
 
             if ((result = pthread_mutex_unlock(&g_mutex)) != 0)
-                exit_sys_errno("pthread_mutex_unlock", result);
+                exit_errno("pthread_mutex_unlock", result);
     }
 
     return NULL;
 }
 
-void exit_sys_errno(const char *msg, int eno)
+void exit_errno(const char *msg, int eno)
 {
     fprintf(stderr, "%s: %s\n", msg, strerror(eno));
 
@@ -15329,7 +15575,7 @@ void exit_sys_errno(const char *msg, int eno)
     pthread_rwlock_t g_rwlock = PTHREAD_RWLOCK_INITIALIZER;
     ...
     if ((result = pthread_rwlock_init(&g_rwlock, NULL)) != 0)
-        exit_sys_errno("pthread_rwlock_init", result);
+        exit_errno("pthread_rwlock_init", result);
 
     3) Okuma amaçlı kritik kod oluşturmak için pthread_rwlock_rdlock fonksiyonu, yazma amaçlı kritik kod oluşturmak için 
     pthread_rwlock_wrlock fonksiyonu kullanılmaktadır. Nesne nasıl kilitlenmiş olursa olsun kilidi açmak için pthread_rwlock_unlock
@@ -15421,7 +15667,7 @@ void exit_sys_errno(const char *msg, int eno)
 #include <unistd.h>
 #include <pthread.h>
 
-void exit_sys_errno(const char *msg, int err);
+void exit_errno(const char *msg, int err);
 void *thread_proc1(void *param);
 void *thread_proc2(void *param);
 void *thread_proc3(void *param);
@@ -15435,35 +15681,35 @@ int main(void)
     pthread_t tid1, tid2, tid3, tid4;
 
     if ((result = pthread_create(&tid1, NULL, thread_proc1, NULL)) != 0)
-        exit_sys_errno("pthread_create", result);
+        exit_errno("pthread_create", result);
 
     if ((result = pthread_create(&tid2, NULL, thread_proc2, NULL)) != 0)
-        exit_sys_errno("pthread_create", result);
+        exit_errno("pthread_create", result);
 
     if ((result = pthread_create(&tid3, NULL, thread_proc3, NULL)) != 0)
-        exit_sys_errno("pthread_create", result);
+        exit_errno("pthread_create", result);
 
     if ((result = pthread_create(&tid4, NULL, thread_proc4, NULL)) != 0)
-        exit_sys_errno("pthread_create", result);
+        exit_errno("pthread_create", result);
 
     if ((result = pthread_join(tid1, NULL)) != 0)
-        exit_sys_errno("pthread_join", result);
+        exit_errno("pthread_join", result);
 
     if ((result = pthread_join(tid2, NULL)) != 0)
-        exit_sys_errno("pthread_join", result);
+        exit_errno("pthread_join", result);
 
     if ((result = pthread_join(tid3, NULL)) != 0)
-        exit_sys_errno("pthread_join", result);
+        exit_errno("pthread_join", result);
 
     if ((result = pthread_join(tid4, NULL)) != 0)
-        exit_sys_errno("pthread_join", result);
+        exit_errno("pthread_join", result);
 
     pthread_rwlock_destroy(&g_rwlock);
 
     return 0;
 }
 
-void exit_sys_errno(const char *msg, int err)
+void exit_errno(const char *msg, int err)
 {
     fprintf(stderr, "%s: %s\n", msg, strerror(err));
     exit(EXIT_FAILURE);
@@ -15480,7 +15726,7 @@ void *thread_proc1(void *param)
         usleep(rand_r(&seedval) % 300000);
 
         if ((result = pthread_rwlock_rdlock(&g_rwlock)) != 0)
-            exit_sys_errno("pthread_rwlock_rdlock", result);
+            exit_errno("pthread_rwlock_rdlock", result);
 
         printf("thread1 ENTERS to critical section for READING...\n");
 
@@ -15489,7 +15735,7 @@ void *thread_proc1(void *param)
         printf("thread1 EXITS from critical section...\n");
 
         if ((result = pthread_rwlock_unlock(&g_rwlock)) != 0)
-            exit_sys_errno("pthread_rwlock_unlock", result);
+            exit_errno("pthread_rwlock_unlock", result);
     }
 
     return NULL;
@@ -15506,7 +15752,7 @@ void *thread_proc2(void *param)
         usleep(rand_r(&seedval) % 300000);
 
         if ((result = pthread_rwlock_rdlock(&g_rwlock)) != 0)
-            exit_sys_errno("pthread_rwlock_rdlock", result);
+            exit_errno("pthread_rwlock_rdlock", result);
 
         printf("thread2 ENTERS to critical section for READING...\n");
 
@@ -15515,7 +15761,7 @@ void *thread_proc2(void *param)
         printf("thread2 EXITS from critical section...\n");
 
         if ((result = pthread_rwlock_unlock(&g_rwlock)) != 0)
-            exit_sys_errno("pthread_rwlock_unlock", result);
+            exit_errno("pthread_rwlock_unlock", result);
     }
 
     return NULL;
@@ -15532,7 +15778,7 @@ void *thread_proc3(void *param)
         usleep(rand_r(&seedval) % 300000);
 
         if ((result = pthread_rwlock_wrlock(&g_rwlock)) == -1)
-            exit_sys_errno("pthread_rwlock_wrlock", result);
+            exit_errno("pthread_rwlock_wrlock", result);
 
         printf("thread3 ENTERS to critical section for WRITING...\n");
 
@@ -15541,7 +15787,7 @@ void *thread_proc3(void *param)
         printf("thread3 EXITS from critical section...\n");
 
         if ((result = pthread_rwlock_unlock(&g_rwlock)) == -1)
-            exit_sys_errno("pthread_rwlock_unlock", result);
+            exit_errno("pthread_rwlock_unlock", result);
     }
 
     return NULL;
@@ -15558,7 +15804,7 @@ void *thread_proc4(void *param)
         usleep(rand_r(&seedval) % 300000);
 
         if ((result = pthread_rwlock_wrlock(&g_rwlock)) == -1)
-            exit_sys_errno("pthread_rwlock_wrlock", result);
+            exit_errno("pthread_rwlock_wrlock", result);
 
         printf("thread4 ENTERS to critical section for WRITING...\n");
 
@@ -15567,7 +15813,7 @@ void *thread_proc4(void *param)
         printf("thread4 EXITS from critical section...\n");
 
         if ((result = pthread_rwlock_unlock(&g_rwlock)) == -1)
-            exit_sys_errno("pthread_rwlock_unlock", result);
+            exit_errno("pthread_rwlock_unlock", result);
     }
 
     return NULL;
@@ -15772,7 +16018,7 @@ void *thread_proc4(void *param)
 
 void *thread_proc1(void *param);
 void *thread_proc2(void *param);
-void exit_sys_errno(const char *msg, int eno);
+void exit_errno(const char *msg, int eno);
 
 int g_count;
 
@@ -15782,16 +16028,16 @@ int main(void)
     int result;
 
     if ((result = pthread_create(&tid1, NULL, thread_proc1, NULL)) != 0)
-        exit_sys_errno("pthread_create", result);
+        exit_errno("pthread_create", result);
 
     if ((result = pthread_create(&tid2, NULL, thread_proc2, NULL)) != 0)
-        exit_sys_errno("pthread_create", result);
+        exit_errno("pthread_create", result);
 
     if ((result = pthread_join(tid1, NULL)) != 0)
-        exit_sys_errno("pthread_join", result);
+        exit_errno("pthread_join", result);
 
     if ((result = pthread_join(tid2, NULL)) != 0)
-        exit_sys_errno("pthread_join", result);
+        exit_errno("pthread_join", result);
 
     printf("%d\n", g_count);
 
@@ -15814,7 +16060,7 @@ void *thread_proc2(void *param)
     return NULL;
 }
 
-void exit_sys_errno(const char *msg, int eno)
+void exit_errno(const char *msg, int eno)
 {
     fprintf(stderr, "%s: %s\n", msg, strerror(eno));
 
@@ -15832,7 +16078,7 @@ void exit_sys_errno(const char *msg, int eno)
 
 void *thread_proc1(void *param);
 void *thread_proc2(void *param);
-void exit_sys_errno(const char *msg, int eno);
+void exit_errno(const char *msg, int eno);
 
 pthread_mutex_t g_mutex;
 
@@ -15844,24 +16090,24 @@ int main(void)
     int result;
 
     if ((result = pthread_mutex_init(&g_mutex, NULL)) != 0)
-        exit_sys_errno("pthread_mutex_init", result);
+        exit_errno("pthread_mutex_init", result);
 
     if ((result = pthread_create(&tid1, NULL, thread_proc1, NULL)) != 0)
-        exit_sys_errno("pthread_create", result);
+        exit_errno("pthread_create", result);
 
     if ((result = pthread_create(&tid2, NULL, thread_proc2, NULL)) != 0)
-        exit_sys_errno("pthread_create", result);
+        exit_errno("pthread_create", result);
 
     if ((result = pthread_join(tid1, NULL)) != 0)
-        exit_sys_errno("pthread_join", result);
+        exit_errno("pthread_join", result);
 
     if ((result = pthread_join(tid2, NULL)) != 0)
-        exit_sys_errno("pthread_join", result);
+        exit_errno("pthread_join", result);
 
     printf("%d\n", g_count);
 
     if ((result = pthread_mutex_destroy(&g_mutex)) != 0)
-        exit_sys_errno("pthread_mutex_destroy", result);
+        exit_errno("pthread_mutex_destroy", result);
 
     return 0;
 }
@@ -15872,12 +16118,12 @@ void *thread_proc1(void *param)
 
     for (int i = 0; i < MAX_COUNT; ++i) {
         if ((result = pthread_mutex_lock(&g_mutex)) != 0)
-            exit_sys_errno("pthread_mutex_lock", result);
+            exit_errno("pthread_mutex_lock", result);
 
         ++g_count;
 
         if ((result = pthread_mutex_unlock(&g_mutex)) != 0)
-            exit_sys_errno("pthread_mutex_unlock", result);
+            exit_errno("pthread_mutex_unlock", result);
     }
 
     return NULL;
@@ -15889,18 +16135,18 @@ void *thread_proc2(void *param)
 
     for (int i = 0; i < MAX_COUNT; ++i) {
         if ((result = pthread_mutex_lock(&g_mutex)) != 0)
-                exit_sys_errno("pthread_mutex_lock", result);
+                exit_errno("pthread_mutex_lock", result);
 
             ++g_count;
 
             if ((result = pthread_mutex_unlock(&g_mutex)) != 0)
-                exit_sys_errno("pthread_mutex_unlock", result);
+                exit_errno("pthread_mutex_unlock", result);
     }
 
     return NULL;
 }
 
-void exit_sys_errno(const char *msg, int eno)
+void exit_errno(const char *msg, int eno)
 {
     fprintf(stderr, "%s: %s\n", msg, strerror(eno));
 
@@ -15918,7 +16164,7 @@ void exit_sys_errno(const char *msg, int eno)
 
 void *thread_proc1(void *param);
 void *thread_proc2(void *param);
-void exit_sys_errno(const char *msg, int eno);
+void exit_errno(const char *msg, int eno);
 
 pthread_spinlock_t g_spinlock;
 int g_count;
@@ -15929,22 +16175,22 @@ int main(void)
     int result;
 
     if ((result = pthread_spin_init(&g_spinlock, 0)) != 0)
-        exit_sys_errno("pthread_spin_init", result);
+        exit_errno("pthread_spin_init", result);
 
     if ((result = pthread_create(&tid1, NULL, thread_proc1, NULL)) != 0)
-        exit_sys_errno("pthread_create", result);
+        exit_errno("pthread_create", result);
 
     if ((result = pthread_create(&tid2, NULL, thread_proc2, NULL)) != 0)
-        exit_sys_errno("pthread_create", result);
+        exit_errno("pthread_create", result);
 
     if ((result = pthread_join(tid1, NULL)) != 0)
-        exit_sys_errno("pthread_join", result);
+        exit_errno("pthread_join", result);
 
     if ((result = pthread_join(tid2, NULL)) != 0)
-        exit_sys_errno("pthread_join", result);
+        exit_errno("pthread_join", result);
 
     if ((result = pthread_spin_destroy(&g_spinlock)) != 0)
-        exit_sys_errno("pthread_spin_destroy", result);
+        exit_errno("pthread_spin_destroy", result);
 
     printf("%d\n", g_count);
 
@@ -15957,12 +16203,12 @@ void *thread_proc1(void *param)
 
     for (int i = 0; i < MAX_COUNT; ++i) {
         if ((result = pthread_spin_lock(&g_spinlock)) != 0)
-            exit_sys_errno("pthread_spin_lock", result);
+            exit_errno("pthread_spin_lock", result);
 
         ++g_count;
 
         if ((result = pthread_spin_unlock(&g_spinlock)) != 0)
-            exit_sys_errno("pthread_spin_unlock", result);
+            exit_errno("pthread_spin_unlock", result);
     }
 
     return NULL;
@@ -15974,18 +16220,18 @@ void *thread_proc2(void *param)
 
     for (int i = 0; i < MAX_COUNT; ++i) {
         if ((result = pthread_spin_lock(&g_spinlock)) != 0)
-            exit_sys_errno("pthread_spin_lock", result);
+            exit_errno("pthread_spin_lock", result);
 
         ++g_count;
 
         if ((result = pthread_spin_unlock(&g_spinlock)) != 0)
-            exit_sys_errno("pthread_spin_unlock", result);
+            exit_errno("pthread_spin_unlock", result);
     }
 
     return NULL;
 }
 
-void exit_sys_errno(const char *msg, int eno)
+void exit_errno(const char *msg, int eno)
 {
     fprintf(stderr, "%s: %s\n", msg, strerror(eno));
 
@@ -16065,7 +16311,7 @@ void exit_sys_errno(const char *msg, int eno)
 
 void *thread_proc1(void *param);
 void *thread_proc2(void *param);
-void exit_sys_errno(const char *msg, int eno);
+void exit_errno(const char *msg, int eno);
 
 _Atomic int g_count;
 
@@ -16075,16 +16321,16 @@ int main(void)
     int result;
 
     if ((result = pthread_create(&tid1, NULL, thread_proc1, NULL)) != 0)
-        exit_sys_errno("pthread_create", result);
+        exit_errno("pthread_create", result);
 
     if ((result = pthread_create(&tid2, NULL, thread_proc2, NULL)) != 0)
-        exit_sys_errno("pthread_create", result);
+        exit_errno("pthread_create", result);
 
     if ((result = pthread_join(tid1, NULL)) != 0)
-        exit_sys_errno("pthread_join", result);
+        exit_errno("pthread_join", result);
 
     if ((result = pthread_join(tid2, NULL)) != 0)
-        exit_sys_errno("pthread_join", result);
+        exit_errno("pthread_join", result);
 
     printf("%d\n", g_count);
 
@@ -16107,7 +16353,7 @@ void *thread_proc2(void *param)
     return NULL;
 }
 
-void exit_sys_errno(const char *msg, int eno)
+void exit_errno(const char *msg, int eno)
 {
     fprintf(stderr, "%s: %s\n", msg, strerror(eno));
 
@@ -16140,7 +16386,7 @@ using namespace std;
 
 void *thread_proc1(void *param);
 void *thread_proc2(void *param);
-void exit_sys_errno(const char *msg, int eno);
+void exit_errno(const char *msg, int eno);
 
 atomic<int> g_count;
 
@@ -16150,16 +16396,16 @@ int main(void)
     int result;
 
     if ((result = pthread_create(&tid1, NULL, thread_proc1, NULL)) != 0)
-        exit_sys_errno("pthread_create", result);
+        exit_errno("pthread_create", result);
 
     if ((result = pthread_create(&tid2, NULL, thread_proc2, NULL)) != 0)
-        exit_sys_errno("pthread_create", result);
+        exit_errno("pthread_create", result);
 
     if ((result = pthread_join(tid1, NULL)) != 0)
-        exit_sys_errno("pthread_join", result);
+        exit_errno("pthread_join", result);
 
     if ((result = pthread_join(tid2, NULL)) != 0)
-        exit_sys_errno("pthread_join", result);
+        exit_errno("pthread_join", result);
 
     printf("%d\n", (int)g_count);
 
@@ -16182,7 +16428,7 @@ void *thread_proc2(void *param)
     return NULL;
 }
 
-void exit_sys_errno(const char *msg, int eno)
+void exit_errno(const char *msg, int eno)
 {
     fprintf(stderr, "%s: %s\n", msg, strerror(eno));
 
@@ -16222,7 +16468,7 @@ void exit_sys_errno(const char *msg, int eno)
 void *thread_proc1(void *param);
 void *thread_proc2(void *param);
 void exit_sys(const char *msg);
-void exit_sys_errno(const char *msg, int err);
+void exit_errno(const char *msg, int err);
 
 int main(void)
 {
@@ -16231,10 +16477,10 @@ int main(void)
     pid_t pid;
 
     if ((result = pthread_create(&tid1, NULL, thread_proc1, NULL)) != 0)
-        exit_sys_errno("pthread_create", result);
+        exit_errno("pthread_create", result);
 
     if ((result = pthread_create(&tid2, NULL, thread_proc2, NULL)) != 0)
-        exit_sys_errno("pthread_create", result);
+        exit_errno("pthread_create", result);
 
     if ((pid = fork()) == -1)
         exit_sys("fork");
@@ -16248,10 +16494,10 @@ int main(void)
     }
 
     if ((result = pthread_join(tid1, NULL)) != 0)
-        exit_sys_errno("pthread_join", result);
+        exit_errno("pthread_join", result);
 
     if ((result = pthread_join(tid2, NULL)) != 0)
-        exit_sys_errno("pthread_join", result);
+        exit_errno("pthread_join", result);
 
     if (waitpid(pid, NULL, 0) == -1)
         exit_sys("waitpid");
@@ -16289,7 +16535,7 @@ void exit_sys(const char *msg)
     exit(EXIT_FAILURE);
 }
 
-void exit_sys_errno(const char *msg, int err)
+void exit_errno(const char *msg, int err)
 {
     fprintf(stderr, "%s: %s\n", msg, strerror(err));
     exit(EXIT_FAILURE);
@@ -16312,7 +16558,7 @@ void exit_sys_errno(const char *msg, int err)
 void *thread_proc1(void *param);
 void *thread_proc2(void *param);
 void exit_sys(const char *msg);
-void exit_sys_errno(const char *msg, int err);
+void exit_errno(const char *msg, int err);
 
 int main(void)
 {
@@ -16320,16 +16566,16 @@ int main(void)
     pthread_t tid1, tid2;
 
     if ((result = pthread_create(&tid1, NULL, thread_proc1, NULL)) != 0)
-        exit_sys_errno("pthread_create", result);
+        exit_errno("pthread_create", result);
 
     if ((result = pthread_create(&tid2, NULL, thread_proc2, NULL)) != 0)
-        exit_sys_errno("pthread_create", result);
+        exit_errno("pthread_create", result);
 
     if ((result = pthread_join(tid1, NULL)) != 0)
-        exit_sys_errno("pthread_join", result);
+        exit_errno("pthread_join", result);
 
     if ((result = pthread_join(tid2, NULL)) != 0)
-        exit_sys_errno("pthread_join", result);
+        exit_errno("pthread_join", result);
 
     return 0;
 }
@@ -16372,7 +16618,7 @@ void exit_sys(const char *msg)
     exit(EXIT_FAILURE);
 }
 
-void exit_sys_errno(const char *msg, int err)
+void exit_errno(const char *msg, int err)
 {
     fprintf(stderr, "%s: %s\n", msg, strerror(err));
     exit(EXIT_FAILURE);
@@ -16412,7 +16658,7 @@ void prepare(void);
 void parent(void);
 void child(void);
 void exit_sys(const char *msg);
-void exit_sys_errno(const char *msg, int err);
+void exit_errno(const char *msg, int err);
 
 int main(void)
 {
@@ -16420,22 +16666,22 @@ int main(void)
     pthread_t tid1, tid2;
 
     if ((result = pthread_atfork(prepare, parent, child)) != 0)
-        exit_sys_errno("pthread_atfork", result);
+        exit_errno("pthread_atfork", result);
 
     if ((result = pthread_atfork(prepare, parent, child)) != 0)
-        exit_sys_errno("pthread_atfork", result);
+        exit_errno("pthread_atfork", result);
 
     if ((result = pthread_create(&tid1, NULL, thread_proc1, NULL)) != 0)
-        exit_sys_errno("pthread_create", result);
+        exit_errno("pthread_create", result);
 
     if ((result = pthread_create(&tid2, NULL, thread_proc2, NULL)) != 0)
-        exit_sys_errno("pthread_create", result);
+        exit_errno("pthread_create", result);
 
     if ((result = pthread_join(tid1, NULL)) != 0)
-        exit_sys_errno("pthread_join", result);
+        exit_errno("pthread_join", result);
 
     if ((result = pthread_join(tid2, NULL)) != 0)
-        exit_sys_errno("pthread_join", result);
+        exit_errno("pthread_join", result);
 
     return 0;
 }
@@ -16493,7 +16739,7 @@ void exit_sys(const char *msg)
     exit(EXIT_FAILURE);
 }
 
-void exit_sys_errno(const char *msg, int err)
+void exit_errno(const char *msg, int err)
 {
     fprintf(stderr, "%s: %s\n", msg, strerror(err));
     exit(EXIT_FAILURE);
@@ -16990,7 +17236,7 @@ void exit_sys(const char *msg)
 
 void *thread_proc(void *param);
 void exit_sys(const char *msg);
-void exit_sys_errno(const char *msg, int eno);
+void exit_errno(const char *msg, int eno);
 
 int main(int argc, char *argv[])
 {
@@ -17008,7 +17254,7 @@ int main(int argc, char *argv[])
     prio = atoi(argv[2]);
 
     if ((result = pthread_create(&tid, NULL, thread_proc, NULL)) != 0)
-        exit_sys_errno("pthread_create", result);
+        exit_errno("pthread_create", result);
 
     if (setpriority(PRIO_PROCESS, pid, prio) == -1)
         exit_sys("setpriority");
@@ -17017,7 +17263,7 @@ int main(int argc, char *argv[])
     printf("press Ctrl+C to exit...\n");
 
     if ((result = pthread_join(tid, NULL)) != 0)
-            exit_sys_errno("pthread_join", result);
+            exit_errno("pthread_join", result);
 
     return 0;
 }
@@ -17037,7 +17283,7 @@ void exit_sys(const char *msg)
     exit(EXIT_FAILURE);
 }
 
-void exit_sys_errno(const char *msg, int eno)
+void exit_errno(const char *msg, int eno)
 {
     fprintf(stderr, "%s: %s\n", msg, strerror(eno));
 
@@ -17093,7 +17339,7 @@ void exit_sys_errno(const char *msg, int eno)
 
 void *thread_proc(void *param);
 void exit_sys(const char *msg);
-void exit_sys_errno(const char *msg, int eno);
+void exit_errno(const char *msg, int eno);
 
 int main(void)
 {
@@ -17109,13 +17355,13 @@ int main(void)
     printf("%d\n", result);
 
     if ((result = pthread_create(&tid, NULL, thread_proc, NULL)) != 0)
-        exit_sys_errno("pthread_create", result);
+        exit_errno("pthread_create", result);
 
     printf("success...\n");
     printf("press Ctrl+C to exit...\n");
 
     if ((result = pthread_join(tid, NULL)) != 0)
-            exit_sys_errno("pthread_join", result);
+            exit_errno("pthread_join", result);
 
     return 0;
 }
@@ -17135,7 +17381,7 @@ void exit_sys(const char *msg)
     exit(EXIT_FAILURE);
 }
 
-void exit_sys_errno(const char *msg, int eno)
+void exit_errno(const char *msg, int eno)
 {
     fprintf(stderr, "%s: %s\n", msg, strerror(eno));
 
@@ -17191,7 +17437,7 @@ void exit_sys_errno(const char *msg, int eno)
 
 void *thread_proc(void *param);
 void exit_sys(const char *msg);
-void exit_sys_errno(const char *msg, int eno);
+void exit_errno(const char *msg, int eno);
 
 int main(void)
 {
@@ -17199,13 +17445,13 @@ int main(void)
     int result;
 
     if ((result = pthread_create(&tid, NULL, thread_proc, NULL)) != 0)
-        exit_sys_errno("pthread_create", result);
+        exit_errno("pthread_create", result);
 
     printf("success...\n");
     printf("press Ctrl+C to exit...\n");
 
     if ((result = pthread_join(tid, NULL)) != 0)
-            exit_sys_errno("pthread_join", result);
+            exit_errno("pthread_join", result);
 
     return 0;
 }
@@ -17225,7 +17471,7 @@ void exit_sys(const char *msg)
     exit(EXIT_FAILURE);
 }
 
-void exit_sys_errno(const char *msg, int eno)
+void exit_errno(const char *msg, int eno)
 {
     fprintf(stderr, "%s: %s\n", msg, strerror(eno));
 
@@ -17324,7 +17570,7 @@ void exit_sys_errno(const char *msg, int eno)
 
 void *thread_proc(void *param);
 void exit_sys(const char *msg);
-void exit_sys_errno(const char *msg, int eno);
+void exit_errno(const char *msg, int eno);
 
 int main(void)
 {
@@ -17339,10 +17585,10 @@ int main(void)
     printf("Main thread pid (tid): %jd\n", (intmax_t)pid);
 
     if ((result = pthread_create(&tid, NULL, thread_proc, NULL)) != 0)
-        exit_sys_errno("pthread_create", result);
+        exit_errno("pthread_create", result);
 
     if ((result = pthread_join(tid, NULL)) != 0)
-            exit_sys_errno("pthread_join", result);
+            exit_errno("pthread_join", result);
 
     return 0;
 }
@@ -17365,7 +17611,7 @@ void exit_sys(const char *msg)
     exit(EXIT_FAILURE);
 }
 
-void exit_sys_errno(const char *msg, int eno)
+void exit_errno(const char *msg, int eno)
 {
     fprintf(stderr, "%s: %s\n", msg, strerror(eno));
 
@@ -17397,7 +17643,7 @@ void exit_sys_errno(const char *msg, int eno)
 
 void *thread_proc(void *param);
 void exit_sys(const char *msg);
-void exit_sys_errno(const char *msg, int eno);
+void exit_errno(const char *msg, int eno);
 
 int main(void)
 {
@@ -17405,10 +17651,10 @@ int main(void)
     int result;
 
     if ((result = pthread_create(&tid, NULL, thread_proc, NULL)) != 0)
-        exit_sys_errno("pthread_create", result);
+        exit_errno("pthread_create", result);
 
     if ((result = pthread_join(tid, NULL)) != 0)
-            exit_sys_errno("pthread_join", result);
+            exit_errno("pthread_join", result);
 
     return 0;
 }
@@ -17438,7 +17684,7 @@ void exit_sys(const char *msg)
     exit(EXIT_FAILURE);
 }
 
-void exit_sys_errno(const char *msg, int eno)
+void exit_errno(const char *msg, int eno)
 {
     fprintf(stderr, "%s: %s\n", msg, strerror(eno));
 
@@ -17865,7 +18111,7 @@ void exit_sys(const char *msg)
 #include <sched.h>
 
 void *thread_proc(void *param);
-void exit_sys_errno(const char *msg, int eno);
+void exit_errno(const char *msg, int eno);
 
 int main(void)
 {
@@ -17875,29 +18121,29 @@ int main(void)
     struct sched_param sparam;
 
     if ((result = pthread_attr_init(&tattr)) != 0)
-        exit_sys_errno("pthread_attr_init", result);
+        exit_errno("pthread_attr_init", result);
 
     if ((result = pthread_attr_setinheritsched(&tattr, PTHREAD_EXPLICIT_SCHED)) != 0)
-        exit_sys_errno("pthread_attr_setinheritsched", result);
+        exit_errno("pthread_attr_setinheritsched", result);
 
     if ((result = pthread_attr_setschedpolicy(&tattr, SCHED_FIFO)) != 0)
-        exit_sys_errno("pthread_attr_setschedpolicy", result);
+        exit_errno("pthread_attr_setschedpolicy", result);
 
     sparam.sched_priority = 10;
 
     if ((result = pthread_attr_setschedparam(&tattr, &sparam)) != 0)
-        exit_sys_errno("pthread_attr_setschedparam", result);
+        exit_errno("pthread_attr_setschedparam", result);
 
     if ((result = pthread_create(&tid, &tattr, thread_proc, NULL)) != 0)
-        exit_sys_errno("pthread_create", result);
+        exit_errno("pthread_create", result);
 
     if ((result = pthread_attr_destroy(&tattr)) != 0)
-        exit_sys_errno("pthread_attr_destroy", result);
+        exit_errno("pthread_attr_destroy", result);
 
     printf("Press Ctrl+C to exit...\n");
 
     if ((result = pthread_join(tid, NULL)) != 0)
-            exit_sys_errno("pthread_join", result);
+            exit_errno("pthread_join", result);
 
     return 0;
 }
@@ -17909,7 +18155,7 @@ void *thread_proc(void *param)
     return NULL;
 }
 
-void exit_sys_errno(const char *msg, int eno)
+void exit_errno(const char *msg, int eno)
 {
     fprintf(stderr, "%s: %s\n", msg, strerror(eno));
 
@@ -17949,7 +18195,7 @@ void exit_sys_errno(const char *msg, int eno)
 #include <sched.h>
 
 void *thread_proc(void *param);
-void exit_sys_errno(const char *msg, int eno);
+void exit_errno(const char *msg, int eno);
 
 int main(void)
 {
@@ -17958,17 +18204,17 @@ int main(void)
     struct sched_param sparam;
 
     if ((result = pthread_create(&tid, NULL, thread_proc, NULL)) != 0)
-        exit_sys_errno("pthread_create", result);
+        exit_errno("pthread_create", result);
 
     sparam.sched_priority = 10;
 
     if ((result = pthread_setschedparam(tid, SCHED_FIFO, &sparam)) != 0)
-            exit_sys_errno("pthread_setschedparam", result);
+            exit_errno("pthread_setschedparam", result);
 
     printf("Press Ctrl+C to exit...\n");
 
     if ((result = pthread_join(tid, NULL)) != 0)
-            exit_sys_errno("pthread_join", result);
+            exit_errno("pthread_join", result);
 
     return 0;
 }
@@ -17980,7 +18226,7 @@ void *thread_proc(void *param)
     return NULL;
 }
 
-void exit_sys_errno(const char *msg, int eno)
+void exit_errno(const char *msg, int eno)
 {
     fprintf(stderr, "%s: %s\n", msg, strerror(eno));
 
@@ -18010,7 +18256,7 @@ void exit_sys_errno(const char *msg, int eno)
 #include <sched.h>
 
 void *thread_proc(void *param);
-void exit_sys_errno(const char *msg, int eno);
+void exit_errno(const char *msg, int eno);
 
 int main(void)
 {
@@ -18020,30 +18266,30 @@ int main(void)
     int policy;
 
     if ((result = pthread_create(&tid, NULL, thread_proc, NULL)) != 0)
-        exit_sys_errno("pthread_create", result);
+        exit_errno("pthread_create", result);
 
     sparam.sched_priority = 10;
 
     if ((result = pthread_setschedparam(tid, SCHED_FIFO, &sparam)) != 0)
-        exit_sys_errno("pthread_setschedparam", result);
+        exit_errno("pthread_setschedparam", result);
 
     if ((result = pthread_getschedparam(tid, &policy, &sparam)) != 0)
-        exit_sys_errno("pthread_getschedparam", result);
+        exit_errno("pthread_getschedparam", result);
 
     printf("%d\n", sparam.sched_priority);
 
     if ((result = pthread_setschedprio(tid, 20)) != 0)
-        exit_sys_errno("pthread_setschedprio", result);
+        exit_errno("pthread_setschedprio", result);
 
     if ((result = pthread_getschedparam(tid, &policy, &sparam)) != 0)
-        exit_sys_errno("pthread_getschedparam", result);
+        exit_errno("pthread_getschedparam", result);
 
     printf("%d\n", sparam.sched_priority);
 
     printf("Press Ctrl+C to exit...\n");
 
     if ((result = pthread_join(tid, NULL)) != 0)
-            exit_sys_errno("pthread_join", result);
+            exit_errno("pthread_join", result);
 
     return 0;
 }
@@ -18055,7 +18301,7 @@ void *thread_proc(void *param)
     return NULL;
 }
 
-void exit_sys_errno(const char *msg, int eno)
+void exit_errno(const char *msg, int eno)
 {
     fprintf(stderr, "%s: %s\n", msg, strerror(eno));
 
@@ -18156,7 +18402,7 @@ void exit_sys_errno(const char *msg, int eno)
 
 void *thread_proc(void *param);
 void exit_sys(const char *msg);
-void exit_sys_errno(const char *msg, int eno);
+void exit_errno(const char *msg, int eno);
 
 int main(void)
 {
@@ -18165,7 +18411,7 @@ int main(void)
     pthread_t tid;
 
     if ((result = pthread_create(&tid, NULL, thread_proc, NULL)) != 0)
-        exit_sys_errno("pthread_create", result);
+        exit_errno("pthread_create", result);
 
     CPU_ZERO(&cpuset);
     CPU_SET(1, &cpuset);
@@ -18176,7 +18422,7 @@ int main(void)
     printf("Ok\n");
 
     if ((result = pthread_join(tid, NULL)) != 0)
-        exit_sys_errno("pthread_join", result);
+        exit_errno("pthread_join", result);
 
     return 0;
 }
@@ -18203,7 +18449,7 @@ void exit_sys(const char *msg)
     exit(EXIT_FAILURE);
 }
 
-void exit_sys_errno(const char *msg, int eno)
+void exit_errno(const char *msg, int eno)
 {
     fprintf(stderr, "%s: %s\n", msg, strerror(eno));
 
@@ -18238,7 +18484,7 @@ void exit_sys_errno(const char *msg, int eno)
 
 void *thread_proc(void *param);
 void exit_sys(const char *msg);
-void exit_sys_errno(const char *msg, int eno);
+void exit_errno(const char *msg, int eno);
 
 int main(void)
 {
@@ -18247,24 +18493,24 @@ int main(void)
     pthread_t tid;
 
     if ((result = pthread_create(&tid, NULL, thread_proc, NULL)) != 0)
-        exit_sys_errno("pthread_create", result);
+        exit_errno("pthread_create", result);
 
     CPU_ZERO(&cpuset);
     CPU_SET(1, &cpuset);
 
     if ((result = pthread_setaffinity_np(pthread_self(), sizeof(cpuset), &cpuset)) != 0)
-        exit_sys_errno("pthread_setaffinity_np", result);
+        exit_errno("pthread_setaffinity_np", result);
 
     CPU_ZERO(&cpuset);
     CPU_SET(2, &cpuset);
 
     if ((result = pthread_setaffinity_np(tid, sizeof(cpuset), &cpuset)) != 0)
-        exit_sys_errno("pthread_setaffinity_np", result);
+        exit_errno("pthread_setaffinity_np", result);
 
     printf("Ok\n");
 
     if ((result = pthread_join(tid, NULL)) != 0)
-        exit_sys_errno("pthread_join", result);
+        exit_errno("pthread_join", result);
 
     return 0;
 }
@@ -18282,7 +18528,7 @@ void exit_sys(const char *msg)
     exit(EXIT_FAILURE);
 }
 
-void exit_sys_errno(const char *msg, int eno)
+void exit_errno(const char *msg, int eno)
 {
     fprintf(stderr, "%s: %s\n", msg, strerror(eno));
 
@@ -18515,7 +18761,7 @@ int main(void)
 void *thread_proc1(void *param);
 void *thread_proc2(void *param);
 
-void exit_sys_errno(const char *msg, int eno);
+void exit_errno(const char *msg, int eno);
 
 int main(void)
 {
@@ -18523,16 +18769,16 @@ int main(void)
     int result;
 
     if ((result = pthread_create(&tid1, NULL, thread_proc1, NULL)) != 0)
-        exit_sys_errno("pthread_create", result);
+        exit_errno("pthread_create", result);
 
     if ((result = pthread_create(&tid2, NULL, thread_proc2, NULL)) != 0)
-        exit_sys_errno("pthread_create", result);
+        exit_errno("pthread_create", result);
 
     if ((result = pthread_join(tid1, NULL)) != 0)
-        exit_sys_errno("pthread_join", result);
+        exit_errno("pthread_join", result);
 
     if ((result = pthread_join(tid2, NULL)) != 0)
-        exit_sys_errno("pthread_join", result);
+        exit_errno("pthread_join", result);
 
     return 0;
 }
@@ -18567,7 +18813,7 @@ void *thread_proc2(void *param)
     return NULL;
 }
 
-void exit_sys_errno(const char *msg, int eno)
+void exit_errno(const char *msg, int eno)
 {
     fprintf(stderr, "%s: %s\n", msg, strerror(eno));
 
@@ -18727,7 +18973,7 @@ int main(void)
     pthread_key_t g_key;
     ...
     if ((result = pthread_key_create(&g_key, NULL) != 0)) != 0)
-        exit_sys_errno("pthread_key_create", result);
+        exit_errno("pthread_key_create", result);
 
     Artık biz her thread'te geçerli olan bir slot tahsis etmiş olduk. Bu slot numarasını da g_key değişkenine yerleştirmiş olduk.
 
@@ -18756,7 +19002,7 @@ int main(void)
         tsd->count = 10;
         // ...
         if ((result = pthread_setspecific(g_key, tsd)) != 0)
-            exit_sys_errno("pthread_setspecific", result);
+            exit_errno("pthread_setspecific", result);
         // ...
         return NULL;
     }
@@ -18810,7 +19056,7 @@ void *thread_proc2(void *param);
 void foo(void);
 void key_delete_proc(void *ptr);
 
-void exit_sys_errno(const char *msg, int eno);
+void exit_errno(const char *msg, int eno);
 
 pthread_key_t g_key;
 
@@ -18825,22 +19071,22 @@ int main(void)
     int result;
 
     if ((result = pthread_key_create(&g_key, key_delete_proc) != 0) != 0)
-        exit_sys_errno("pthread_key_create", result);
+        exit_errno("pthread_key_create", result);
 
     if ((result = pthread_create(&tid1, NULL, thread_proc1, NULL)) != 0)
-        exit_sys_errno("pthread_create", result);
+        exit_errno("pthread_create", result);
 
     if ((result = pthread_create(&tid2, NULL, thread_proc2, NULL)) != 0)
-        exit_sys_errno("pthread_create", result);
+        exit_errno("pthread_create", result);
 
     if ((result = pthread_join(tid1, NULL)) != 0)
-        exit_sys_errno("pthread_join", result);
+        exit_errno("pthread_join", result);
 
     if ((result = pthread_join(tid2, NULL)) != 0)
-        exit_sys_errno("pthread_join", result);
+        exit_errno("pthread_join", result);
 
     if ((result = pthread_key_delete(g_key)) != 0)
-        exit_sys_errno("pthread_key_delete", result);
+        exit_errno("pthread_key_delete", result);
 
     return 0;
 }
@@ -18858,7 +19104,7 @@ void *thread_proc1(void *param)
     tsd->count = 10;
 
     if ((result = pthread_setspecific(g_key, tsd)) != 0)
-        exit_sys_errno("pthread_setspecific", result);
+        exit_errno("pthread_setspecific", result);
 
     foo();
 
@@ -18877,7 +19123,7 @@ void *thread_proc2(void *param)
     tsd->count = 20;
 
     if ((result = pthread_setspecific(g_key, tsd)) != 0)
-        exit_sys_errno("pthread_setspecific", result);
+        exit_errno("pthread_setspecific", result);
 
     foo();
 
@@ -18901,7 +19147,7 @@ void key_delete_proc(void *ptr)
     free(ptr);
 }
 
-void exit_sys_errno(const char *msg, int eno)
+void exit_errno(const char *msg, int eno)
 {
     fprintf(stderr, "%s: %s\n", msg, strerror(eno));
 
@@ -18944,7 +19190,7 @@ void *thread_proc1(void *param);
 void *thread_proc2(void *param);
 void init_proc(void);
 
-void exit_sys_errno(const char *msg, int eno);
+void exit_errno(const char *msg, int eno);
 
 pthread_once_t g_tonce = PTHREAD_ONCE_INIT;
 
@@ -18954,16 +19200,16 @@ int main(void)
     int result;
 
     if ((result = pthread_create(&tid1, NULL, thread_proc1, NULL)) != 0)
-        exit_sys_errno("pthread_create", result);
+        exit_errno("pthread_create", result);
 
     if ((result = pthread_create(&tid2, NULL, thread_proc2, NULL)) != 0)
-        exit_sys_errno("pthread_create", result);
+        exit_errno("pthread_create", result);
 
     if ((result = pthread_join(tid1, NULL)) != 0)
-        exit_sys_errno("pthread_join", result);
+        exit_errno("pthread_join", result);
 
     if ((result = pthread_join(tid2, NULL)) != 0)
-        exit_sys_errno("pthread_join", result);
+        exit_errno("pthread_join", result);
 
     return 0;
 }
@@ -18973,7 +19219,7 @@ void *thread_proc1(void *param)
     int result;
 
     if ((result = pthread_once(&g_tonce, init_proc)) != 0)
-        exit_sys_errno("pthread_once", result);
+        exit_errno("pthread_once", result);
 
     printf("Thread-1\n");
 
@@ -18985,7 +19231,7 @@ void *thread_proc2(void *param)
     int result;
 
     if ((result = pthread_once(&g_tonce, init_proc)) != 0)
-        exit_sys_errno("pthread_once", result);
+        exit_errno("pthread_once", result);
 
     printf("Thread-2\n");
 
@@ -18997,7 +19243,7 @@ void init_proc(void)
     printf("init proc\n");
 }
 
-void exit_sys_errno(const char *msg, int eno)
+void exit_errno(const char *msg, int eno)
 {
     fprintf(stderr, "%s: %s\n", msg, strerror(eno));
 
@@ -19022,7 +19268,7 @@ void *thread_proc1(void *param);
 void *thread_proc2(void *param);
 void init_proc(void);
 
-void exit_sys_errno(const char *msg, int eno);
+void exit_errno(const char *msg, int eno);
 
 #define MYPTHREAD_ONCE_INIT        0
 
@@ -19053,16 +19299,16 @@ int main(void)
     int result;
 
     if ((result = pthread_create(&tid1, NULL, thread_proc1, NULL)) != 0)
-        exit_sys_errno("pthread_create", result);
+        exit_errno("pthread_create", result);
 
     if ((result = pthread_create(&tid2, NULL, thread_proc2, NULL)) != 0)
-        exit_sys_errno("pthread_create", result);
+        exit_errno("pthread_create", result);
 
     if ((result = pthread_join(tid1, NULL)) != 0)
-        exit_sys_errno("pthread_join", result);
+        exit_errno("pthread_join", result);
 
     if ((result = pthread_join(tid2, NULL)) != 0)
-        exit_sys_errno("pthread_join", result);
+        exit_errno("pthread_join", result);
 
     return 0;
 }
@@ -19072,7 +19318,7 @@ void *thread_proc1(void *param)
     int result;
 
     if ((result = mypthread_once(&g_tonce, init_proc)) != 0)
-        exit_sys_errno("mypthread_once", result);
+        exit_errno("mypthread_once", result);
 
     printf("Thread-1\n");
 
@@ -19084,7 +19330,7 @@ void *thread_proc2(void *param)
     int result;
 
     if ((result = mypthread_once(&g_tonce, init_proc)) != 0)
-        exit_sys_errno("mypthread_once", result);
+        exit_errno("mypthread_once", result);
 
     printf("Thread-2\n");
 
@@ -19096,7 +19342,7 @@ void init_proc(void)
     printf("init proc\n");
 }
 
-void exit_sys_errno(const char *msg, int eno)
+void exit_errno(const char *msg, int eno)
 {
     fprintf(stderr, "%s: %s\n", msg, strerror(eno));
 
@@ -19180,7 +19426,7 @@ typedef struct tagTSD_RAND {
 static void destructor(void *ptr);
 static void rand_init_once(void);
 static TSD_RAND *rand_init(void);
-static void exit_sys_errno(const char *msg, int eno);
+static void exit_errno(const char *msg, int eno);
 
 pthread_once_t g_rand_once;
 pthread_key_t g_rand_key;
@@ -19195,7 +19441,7 @@ static void rand_init_once(void)
     int result;
 
     if ((result = pthread_key_create(&g_rand_key, destructor)) != 0)
-        exit_sys_errno("Fatal error pthread_key_create", result);
+        exit_errno("Fatal error pthread_key_create", result);
 }
 
 static TSD_RAND *rand_init(void)
@@ -19204,7 +19450,7 @@ static TSD_RAND *rand_init(void)
     TSD_RAND *tsdrand;
 
     if ((result = pthread_once(&g_rand_once, rand_init_once)) != 0)
-        exit_sys_errno("Fatal error pthread_once", result);
+        exit_errno("Fatal error pthread_once", result);
 
     if ((tsdrand = pthread_getspecific(g_rand_key)) == NULL) {
         if ((tsdrand = (TSD_RAND *)malloc(sizeof(TSD_RAND))) == NULL) {
@@ -19212,7 +19458,7 @@ static TSD_RAND *rand_init(void)
             exit(EXIT_FAILURE);
         }
         if ((result = pthread_setspecific(g_rand_key, tsdrand)) != 0)
-            exit_sys_errno("Fatal error pthread_setspecific", result);
+            exit_errno("Fatal error pthread_setspecific", result);
 
         tsdrand->seed = SEED_INIT;
     }
@@ -19220,7 +19466,7 @@ static TSD_RAND *rand_init(void)
     return tsdrand;
 }
 
-static void exit_sys_errno(const char *msg, int eno)
+static void exit_errno(const char *msg, int eno)
 {
     fprintf(stderr, "%s: %s\n", msg, strerror(eno));
 
@@ -19259,7 +19505,7 @@ int my_rand(void)
 void *thread_proc1(void *param);
 void *thread_proc2(void *param);
 
-void exit_sys_errno(const char *msg, int eno);
+void exit_errno(const char *msg, int eno);
 
 int main(void)
 {
@@ -19267,16 +19513,16 @@ int main(void)
     int result;
 
     if ((result = pthread_create(&tid1, NULL, thread_proc1, NULL)) != 0)
-        exit_sys_errno("pthread_create", result);
+        exit_errno("pthread_create", result);
 
     if ((result = pthread_create(&tid2, NULL, thread_proc2, NULL)) != 0)
-        exit_sys_errno("pthread_create", result);
+        exit_errno("pthread_create", result);
 
     if ((result = pthread_join(tid1, NULL)) != 0)
-        exit_sys_errno("pthread_join", result);
+        exit_errno("pthread_join", result);
 
     if ((result = pthread_join(tid2, NULL)) != 0)
-        exit_sys_errno("pthread_join", result);
+        exit_errno("pthread_join", result);
 
     return 0;
 }
@@ -19307,7 +19553,7 @@ void *thread_proc2(void *param)
     return NULL;
 }
 
-void exit_sys_errno(const char *msg, int eno)
+void exit_errno(const char *msg, int eno)
 {
     fprintf(stderr, "%s: %s\n", msg, strerror(eno));
 
@@ -19315,7 +19561,7 @@ void exit_sys_errno(const char *msg, int eno)
 }
 
 /*---------------------------------------------------------------------------------------------------------------------------
-    Biz thread örneklerimizde exit_sys_errno fonksiyonunda strerror fonksiyonunu kullanmıştık. Anımsanacağı gibi strerror 
+    Biz thread örneklerimizde exit_errno fonksiyonunda strerror fonksiyonunu kullanmıştık. Anımsanacağı gibi strerror 
     fonksiyonunun prototipi şöyleydi:
 
     #include <string.h>
@@ -19341,7 +19587,7 @@ void exit_sys_errno(const char *msg, int eno)
 
     int strerror_r(int errnum, char *buf, size_t buflen);
 
-    void exit_sys_errno(const char *msg, int eno)
+    void exit_errno(const char *msg, int eno)
     {
         char buf[256];
 
@@ -19385,7 +19631,7 @@ void exit_sys_errno(const char *msg, int eno)
 void disp(const char *name);
 void *thread_proc1(void *param);
 void *thread_proc2(void *param);
-void exit_sys_errno(const char *msg, int eno);
+void exit_errno(const char *msg, int eno);
 
 _Thread_local int g_x;
 
@@ -19395,16 +19641,16 @@ int main(void)
     int result;
 
     if ((result = pthread_create(&tid1, NULL, thread_proc1, NULL)) != 0)
-        exit_sys_errno("pthread_create", result);
+        exit_errno("pthread_create", result);
 
     if ((result = pthread_create(&tid2, NULL, thread_proc2, NULL)) != 0)
-        exit_sys_errno("pthread_create", result);
+        exit_errno("pthread_create", result);
 
     if ((result = pthread_join(tid1, NULL)) != 0)
-        exit_sys_errno("pthread_join", result);
+        exit_errno("pthread_join", result);
 
     if ((result = pthread_join(tid2, NULL)) != 0)
-        exit_sys_errno("pthread_join", result);
+        exit_errno("pthread_join", result);
 
     pthread_exit(NULL);
 
@@ -19432,7 +19678,7 @@ void *thread_proc2(void *param)
     return NULL;
 }
 
-void exit_sys_errno(const char *msg, int eno)
+void exit_errno(const char *msg, int eno)
 {
     fprintf(stderr, "%s: %s\n", msg, strerror(eno));
 
@@ -19473,7 +19719,7 @@ void exit_sys_errno(const char *msg, int eno)
 void *thread_proc1(void *param);
 void *thread_proc2(void *param);
 
-void exit_sys_errno(const char *msg, int eno);
+void exit_errno(const char *msg, int eno);
 
 FILE *g_f;
 
@@ -19488,16 +19734,16 @@ int main(void)
     }
 
     if ((result = pthread_create(&tid1, NULL, thread_proc1, NULL)) != 0)
-        exit_sys_errno("pthread_create", result);
+        exit_errno("pthread_create", result);
 
     if ((result = pthread_create(&tid2, NULL, thread_proc2, NULL)) != 0)
-        exit_sys_errno("pthread_create", result);
+        exit_errno("pthread_create", result);
 
     if ((result = pthread_join(tid1, NULL)) != 0)
-        exit_sys_errno("pthread_join", result);
+        exit_errno("pthread_join", result);
 
     if ((result = pthread_join(tid2, NULL)) != 0)
-        exit_sys_errno("pthread_join", result);
+        exit_errno("pthread_join", result);
 
     fclose(g_f);
 
@@ -19520,7 +19766,7 @@ void *thread_proc2(void *param)
     return NULL;
 }
 
-void exit_sys_errno(const char *msg, int eno)
+void exit_errno(const char *msg, int eno)
 {
     fprintf(stderr, "%s: %s\n", msg, strerror(eno));
 
