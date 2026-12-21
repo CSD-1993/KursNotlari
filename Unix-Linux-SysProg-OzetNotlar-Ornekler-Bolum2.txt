@@ -7105,7 +7105,7 @@ void exit_sys(const char *msg)
     aslında sayfa tablosunda fiziksel bellekteki sayfa önbelleğinde bulunan dosyanın ilgili kısmına yönlendirilmiştir. 
     Yani "PROSES A" bu sanal adresi kullandığında aslında dosyanın sayfa önbelleğindeki kısmına erişmiş olmaktadır. 
     Şekilde "PROSES B" dosyaya yazma yapmıştır. write fonksiyonundaki buf içerisindeki byte'lar aynı sayfa önbelleğine 
-    aktarılmaktadır. Böylece write yapılan bilgiyi "PROSES A" hemen bellekte görecektir. 
+    aktarılmaktadır. Böylece write fonksiyonu ile yazılan bilgiyi "PROSES A" hemen bellekte görecektir. 
 
     Bu noktada kişilerin akıllarına şu soru gelmektedir? Biz bir dosyayı open ile açsak dosyanın tamamını read ile belleğe 
     okusak sonra işlemleri bellek üzerinde yapsak, sonra da write fonksiyonu ile tek hamlede yine onları diske yazsak bu 
@@ -7113,7 +7113,7 @@ void exit_sys(const char *msg)
     benzemekle birlikte bellek eşlemli dosyalar bu sorudaki çalışma biçiminden oldukça farklıdır. Birincisi, dosyanın 
     tamamının belleğe okunması yine iki tamponun devreye girmesine yol açmaktadır. İkincisi ise bellek eşlemli dosyalar 
     yukarıda belirttiğimiz gibi doğrudan sayfa önbelleği ile ilişkilendirilmektedir. Böylece her proses aslında dosyanın 
-    ilgili kısmına herhangi bir biçimde eriştiğinde aynı önbelleği kullanır. 
+    ilgili kısmına herhangi bir biçimde eriştiğinde aynı önbelleği kullanmaktadır. 
 ---------------------------------------------------------------------------------------------------------------------------*/
 
 /*---------------------------------------------------------------------------------------------------------------------------
@@ -7122,7 +7122,7 @@ void exit_sys(const char *msg)
     1) Dosya open fonksiyonuyla açılır ve bir dosya betimleyicisi elde edilir. Örneğin:
 
     int fd;
-    ...
+    /* ... */
 
     if ((fd = open("test.txt", O_RDWR)) == -1)
         exit_sys("open");
@@ -7130,21 +7130,25 @@ void exit_sys(const char *msg)
     İleride de belirtileceğimiz gibi dosyalar bellek eşlemli olarak yaratılamazlar ve dosyalara bellek eşlemli biçimde eklemeler 
     yapılamaz. Yani zaten var olan dosyalar bellek eşlemli biçimde kullanılabilmektedir.
 
-    2) Açılmış olan dosya mmap fonksiyonu ile prosesin sanal bellek alanına eşlenir. Yani işlemler adeta önceki konuda gördüğümüz
+    2) Açılmış olan dosya mmap fonksiyonuyla prosesin sanal bellek alanına eşlenir. Yani işlemler adeta önceki konuda gördüğümüz
     POSIX paylaşılan bellek alanlarına benzer bir biçimde yürütülmektedir. (Burada shm_open yerine open fonksiyonunun kullanıldığını 
     varsayabilirsiniz.) Eşleme işleminde genellikle MAP_SHARED bayrağı kullanılır. Eğer MAP_PRIVATE ile özel eşleme yapılırsa 
     eşleme yapılan alana yazma yapıldığında yazma dosyaya yansıtılmaz, "copy-on-write" mekanizması devreye girer. İşletim sistemi
-    de çalıştırılabilir dosyaları ve dinamik kütüphane dosyalarını MAP_PRIVATE ile özel eşleme yoluyla belleğe yüklemektedir. 
+    de çalıştırılabilir dosyaların ve dinamik kütüphane dosyalarının bölütlerini (segments) MAP_PRIVATE ile özel eşleme yoluyla 
+    belleğe yüklemektedir. 
         
     mmap fonksiyonunun son iki parametresinin dosya betimleyicisi ve dosyada bir offset belirttiğini anımsayınız. İşte bellek 
-    eşlemli dosyalarda dosya betimleyicisi olarak açmış olduğumuz dosyanın betimleyicisini veririz. (Paylaşılan bellek alanlarında 
-    dosya betimleyicisi olarak shm_open fonksiyonundan elde edilen betimleyicinin verildiğini anımsayınız.) Offset olarak da dosyanın 
+    eşlemli dosyalarda dosya betimleyicisi olarak açmış olduğumuz dosyanın betimleyicisini veririz. Offset olarak da dosyanın 
     neresini eşleyeceksek oranın başlangıç offset'ini veririz. (Eşleme sırasında dosya göstericisinin konumunun bir önemi 
     yoktur. Eşlemede offset zaten ayrıca belirtilmektedir.) Örneğin:
 
+    int fd;
     char *maddr;
     struct stat finfo;
     /* ... */
+
+    if ((fd = open("test.txt", O_RDWR)) == -1)
+        exit_sys("open");
 
     if (fstat(fd, &finfo) == -1)
         exit_sys("fstat");
@@ -7163,7 +7167,7 @@ void exit_sys(const char *msg)
 
     memcpy(maddr, "ankara", 6);
 
-    Burada biz "ankara" yazısını adeta dosyanın başına yazmış oluruz. 
+    Burada biz "ankara" yazısını adeta dosyanın başına yazmış olmaktayız. 
 
     Eşleme işleminden sonra artık dosya betimleyicisi close fonksiyonuyla kapatılabilir. Yani kapatım için unmap işleminin 
     beklenmesine gerek yoktur.
@@ -7171,8 +7175,8 @@ void exit_sys(const char *msg)
     close(fd);
 
     3) Tıpkı POSIX paylaşılan bellek alanlarında olduğu gibi işimiz bittikten sonra yapılan eşleme işlemini munmap fonksiyonu 
-    ile serbest bırakabiliriz. Eğer bu işlemi yapmazsak proses sonlandığında zaten eşlenmiş alanlar otomatik olarak unmap 
-    edilecektir. Örneğin:
+    ile serbest bırakabiliriz. Eğer bu işlemi yapmazsak proses sonlandığında zaten eşlenmiş alanlar otomatik serbest 
+    bırakılacaktır. Örneğin:
 
     if (munmap(maddr, finfo.st_size) == -1)
         exit_sys("munmap");
@@ -7240,20 +7244,20 @@ void exit_sys(const char *msg)
     Şimdi bellek eşlemli dosyaları (memory-mapped files) açarken ve kullanırken süreçteki bazı ayrıntılar üzerinde duralım.
 
     - Dosyayı bizim mmap fonksiyonundaki sayfa koruma özelliklerine uygun açmamız gerekir. Örneğin biz dosyayı O_RDONLY 
-    modunda açıp buna ilişkin sayfaları mmap fonksiyonunda PROT_READ|PROT_WRITE olarak belirlersek mmap başarısız olur ve 
-    errno EACCES değeri ile set edilir. Eğer biz dosyayı O_RDWR modunda açtığımız halde mmap fonksiyonunda yalnızca PROT_READ 
+    bayrağıyla açıp buna ilişkin sayfaları mmap fonksiyonunda PROT_READ|PROT_WRITE bayraklarıyla eşlersek mmap başarısız olur 
+    ve errno EACCES değeri ile set edilir. Eğer biz dosyayı O_RDWR modunda açtığımız halde mmap fonksiyonunda yalnızca PROT_READ 
     kullanırsak bu durumda dosyaya yazma hakkımız olsa da sayfa özellikleri "read only" olduğu için o bellek bölgesine yazma 
-    yapılırken program SIGSEGV sinyali ile sonlandırılacaktır.
+    yapılırken program SIGSEGV sinyali ile sonlandırılır.
 
-    - Bellek eşlemli dosyaların O_WRONLY modunda açılması probleme yol açabilmektedir. Çünkü böyle açılmış olan bir dosyanın 
-    mmap fonksiyonunda PROT_WRITE olarak eşlenmesi gerekir. Halbuki Intel gibi bazı işlemcilerde PROT_WRITE zaten aynı 
-    zamanda okuma izni anlamına da gelmektedir. Yani örneğin Intel'de PROT_READ diye bir sayfa özelliği yoktur. Intel'de 
-    PROT_WRITE aslında PROT_READ|PROT_WRITE ile aynı anlamına gelmektedir. Dolayısıyla biz dosyayı O_WRONLY modunda açıp mmap 
-    fonksiyonunda PROT_WRITE özelliğini belirtirsek bu PROT_WRITE aynı zamanda okuma izni anlamına da geldiği için mmap 
-    başarısız olacak ve errno EACCES değeri ile set edilecektir. POSIX standartlarında da bellek eşlemli dosyaların (aynı 
-    durum shm_open için de geçerli) açılırken "read" özelliğinin olması gerektiği belirtilmiştir. Yani POSIX standartları 
-    da "bellek eşlemli dosyaların O_WRONLY modda açılamayacağını açılırsa mmap fonksiyonunun başarısız olacağını ve errno 
-    değerinin EACCES olarak set edileceğini" belirtmektedir.
+    - Bellek eşlemli dosyaların O_WRONLY bayrağıyla açılması probleme yol açabilmektedir. Çünkü böyle açılmış olan bir dosyanın 
+    mmap fonksiyonunda PROT_WRITE olarak eşlenmesi gerekir. Halbuki Intel gibi bazı işlemcilerde PROT_WRITE zaten aynı zamanda 
+    okuma izni anlamına da gelmektedir. Örneğin Intel'de PROT_READ diye bir sayfa özelliği yoktur. Intel'de PROT_WRITE aslında 
+    PROT_READ|PROT_WRITE ile aynı anlamına gelmektedir. Dolayısıyla biz dosyayı O_WRONLY bayrağıyla açıp mmap fonksiyonunda 
+    PROT_WRITE özelliğini belirtirsek bu PROT_WRITE aynı zamanda okuma izni anlamına da geldiği için mmap başarısız olacak ve 
+    errno değişkeni EACCES değeri ile set edilecektir. POSIX standartlarında da bellek eşlemli dosyaların (aynı durum shm_open 
+    için de geçerli) açılırken "read" özelliğinin olması gerektiği belirtilmiştir. Yani POSIX standartları da "bellek eşlemli 
+    dosyaların O_WRONLY bayrağıyla açılamayacağını açılırsa mmap fonksiyonunun başarısız olacağını ve errno değişkeninin EACCES 
+    değeri ile set edileceğini" belirtmektedir.
 
     - Bir dosyanın uzunluğu 0 ise biz mmap fonksiyonunda length parametresini 0 yapamayız. Fonksiyon doğrudan başarısızlıkla 
     sonlanıp errno değeri EINVAL olarak set edilmektedir. Yani 0 uzunluklu dosyayı biz bellek eşlemli olarak açamayız.
@@ -7262,7 +7266,7 @@ void exit_sys(const char *msg)
     gerekiyordu (POSIX bunu "may require" biçiminde belirtmiştir). Yani Linux'ta biz dosyayı zaten ancak sayfa katlarından 
     itibaren eşleyebilmekteyiz. Bu durumda Linux'ta zaten eşlemeden elde edilen adresler sayfa katlarına ilişkindir. 
 
-    - Biz normal bir dosyayı büyütmek için dosya göstericisini EOF durumuna çekip yazma yapıyorduk. Ya da benzer işlemi 
+    - Biz normal bir dosyayı büyütmek için dosya göstericisini EOF durumuna çekip dosyaya yazma yapıyorduk. Ya da dosyayı 
     truncate ve ftruncate fonksiyonlarıyla da dosyayı büyütebiliyorduk. Halbuki bellek eşlemli olarak açılmış olan dosyalar 
     bellek üzerinde hiçbir biçimde büyütülememektedir. 
     
@@ -7311,7 +7315,9 @@ void exit_sys(const char *msg)
     içerisindeki sayfa önbelleğine yazılmakta ve işletim sisteminin bağımsız çalışan başka bir akışı tarafından çok bekletilmeden 
     diske flush edilmektedir. Sayfa önbelleği dosya okumalarında da benzer biçimde kullanılmaktadır. Bu önbellek mekanizması 
     sayesinde gereksiz disk erişimleri elimine edilmekte ve bunun sonucu olarak önemli bir performans kazancı sağlanmaktadır. 
-    
+    Linux sistemlerinde sayfa önbelleği dosya temelinde oluşturulmaktadır. Bir dosya ilk kez açıldığında çekirdek onun için bir 
+    sayfa önbelleği oluşturmakta, sonra dosyayı her açan proses aynı sayfa önbelleğini kullanmaktadır.
+
     POSIX standartlarına göre read ve write fonksiyonu geri döndüğünde artık işlem tamamlanmıştır. write fonksiyonu geri 
     döndüğünde sistem genelinde aynı dosyanın aynı kısmından read yapan prosesler bu write tarafından yazılmış olanları 
     okumak zorundadır. Yukarıda da belirttiğimiz gibi bellek eşlemli dosyalar da zaten aynı önbelleği kullanmaktadır. 
@@ -7418,8 +7424,8 @@ void exit_sys(const char *msg)
 
     MS_SYNC: Burada yön bellekten diske doğrudur. Yani biz bellek eşlemli dosyanın bellek alanında değişiklik yaptığımızda 
     bunun diskteki dosyaya yansıtılabilmesini garanti etmek için MS_SYNC bayrağını kullanabiliriz. Bu bayrak aynı zamanda 
-    msync fonksiyonu geri döndüğünde flush işleminin bittiğinin garanti edilmesini sağlamaktadır. Yani bu bayrağı kullandığımızda 
-    msync fonksiyonu flush işlemi bitince geri dönmektedir.
+    msync fonksiyonu geri döndüğünde flush işleminin bitmiş olduğunu garanti etmektedir. (Yani bu bayrağı kullandığımızda 
+    msync fonksiyonu flush işlemi bitince geri dönmektedir.)
 
     MS_ASYNC: MS_SYNC bayrağı gibidir. Ancak bu bayrakta flush işlemi başlatılıp msync fonksiyonu hemen geri döner. Yani
     bu bayrakta msync geri döndüğünde flush işlemi başlatılmıştır ancak bitmiş olmak zorunda değildir.
@@ -7460,11 +7466,11 @@ void exit_sys(const char *msg)
     msync fonksiyonunda yalnızca tek bir bayrak kullanılabilmektedir. Bu nedenle iki işlemi MS_SYNC|MS_INVALIDATE biçiminde
     birlikte yapmaya çalışmayınız.
 
-    Linux gibi "unified buffer cache" tasarımına sahip olan sistemlerde msync kullanılmasına hiç gerek yok mudur? Biz bellek 
-    eşlemli dosyalardaki bellek alanının işletim sisteminin sayfa önbelleği üzerinde oluşturulduğunu ve bu sayfa önbelleğinin 
-    işletim sistemi tarafından belli periyotlarla flush edildiğini belirtmiştik. İşte Linux gibi "unified buffer cache" 
-    tasarımına sahip olan sistemlerde programcı işletim sisteminin sayfa önbelleğinin otomatik flush yapmasını beklemeden 
-    msync fonksiyonuyla flush işlemini o anda yapmak isteyebilir.  Bu tür gereksinimler çok seyrek ortaya çıkmaktadır. 
+    Linux gibi "unified buffer cache" tasarımına sahip olan sistemlerde msync kullanılmasına gerçekten gerek yok mudur? Biz 
+    bellek eşlemli dosyalardaki bellek alanının işletim sisteminin sayfa önbelleği üzerinde oluşturulduğunu ve bu sayfa 
+    önbelleğinin işletim sistemi tarafından belli periyotlarla flush edildiğini belirtmiştik. İşte Linux gibi "unified buffer 
+    cache" tasarımına sahip olan sistemlerde programcı işletim sisteminin sayfa önbelleğinin otomatik flush yapmasını beklemeden 
+    msync fonksiyonuyla flush işlemini o anda yapmak isteyebilir. Bu tür gereksinimler çok seyrek ortaya çıkmaktadır. 
 
     Aşağıda msync fonksiyonunun kullanımına ilişkin bir örnek verilmiştir. 
 ---------------------------------------------------------------------------------------------------------------------------*/
@@ -7526,11 +7532,11 @@ void exit_sys(const char *msg)
 /*---------------------------------------------------------------------------------------------------------------------------
     Peki bellek eşlemli dosyanın MAP_PRIVATE ile özel eşlenmesinin bir amacı olabilir mi? İşte daha önceden de belirttiğimiz 
     gibi özel eşleme "copy-on-write" denilen mekanizması için kullanılmaktadır. Örneğin iki proses aynı dosyayı MAP_PRIVATE 
-    ile özel eşlerse işletim sistemi bu iki prosesin dosyasını fiziksel bellekte aynı sayfa önbelleğini (page cache) belirtecek 
-    biçimde ayarlar, ancak proseslerden biri dosyaya yazma yaptığında bu yazma dosyaya değil, önbelleğin o anda çıkartılan 
-    başka bir kopyasına yapılmaktadır. Yani "copy-on-write" şu anlama gelmektedir: "Okuma yapıldığı sürece aynı tamponu paylaş, 
-    yazma yapıldığında o sayfayı ayır". "Copy-on-write" yapıldığında işletim sistemi sanal bellekte yer açmak için kopyası 
-    çıkartılmış sayfayı artık takas dosyalarına (swap files) yazmaktadır. 
+    ile özel eşlerse işletim sistemi bu iki prosesin dosyasını fiziksel bellekte aynı sayfa önbelleğine (page cache) referans 
+    edecek biçimde ayarlar, ancak proseslerden biri dosyaya yazma yaptığında bu yazma dosyaya değil, önbelleğin o anda çıkartılan 
+    başka bir kopyasına yapılmaktadır. Yani "copy-on-write" şu anlama gelmektedir: "Okuma yapıldığı sürece aynı fiziksel sayfayı 
+    paylaş, yazma yapıldığında o sayfayı ayır". "Copy-on-write" yapıldığında işletim sistemi sanal bellekte yer açmak için 
+    kopyası çıkartılmış sayfayı artık takas alanlarına (swap area) yazmaktadır. 
 
     Bellek eşlemli dosyalarda özel eşleme özellikle işletim sistemi tarafından "çalıştırılabilir (executable)" dosyaların 
     ve "dinamik kütüphanelerin" yüklenmesi sürecinde kullanılmaktadır. Bir ELF dosyasının içerisinde tipik olarak aşağıdaki 
@@ -7540,11 +7546,12 @@ void exit_sys(const char *msg)
     .data
     .bss
 
-    ELF formatı "bölümlerden (sections)" oluşmaktadır. exec fonksiyonları ELF formatını yüklerken read-only olmayan her bölümü 
-    özel eşleme yaparak bellek eşlemli bir biçimde belleğe yüklemektedir. Dolayısıyla bir programı ikinci kez çalıştırdığımızda 
-    aslında mümkün olduğunca aynı fiziksel bellek kullanılmakta bir proses yazma yaptığında ilgili sayfa "copy-on-write" 
-    mekanizması yoluyla birbirinden ayrılmaktadır. Yani özel eşlemeyi işletim sistemi çalıştırılabilir program dosyalarını 
-    ve dinamik kütüphane dosyalarını yüklerken de kullanmaktadır. 
+    Çalıştırılabilir dosyalara ilişkin ELF formatı "bölümlerden (sections)", blümler de "bölütlerden (segments)" oluşmaktadır. 
+    exec fonksiyonları ELF formatını yüklerken read-only olmayan her bölüt için özel eşleme yaparak bellek eşlemli bir biçimde 
+    belleğe yüklemektedir. Dolayısıyla bir programı ikinci kez çalıştırdığımızda aslında mümkün olduğunca aynı fiziksel bellek 
+    kullanılmakta, proseslerden biri yazma yaptığında ilgili sayfa copy-on-write mekanizması yoluyla sayfalar birbirinden 
+    ayrılmaktadır. Yani özel eşlemeyi işletim sistemi çalıştırılabilir program dosyalarını ve dinamik kütüphane dosyalarını 
+    yüklerken de kullanmaktadır.
 ---------------------------------------------------------------------------------------------------------------------------*/
 
 /*---------------------------------------------------------------------------------------------------------------------------
