@@ -17,7 +17,7 @@
 
                         Kurs Notları E-kitap haline de getirilmektedir: linuxkernelbook.readthedocs.io
 
-                                        Son Güncelleme: 02/11/2026 - Çarşamba
+                                        Son Güncelleme: 24/12/2026 - Perşembce
 
 ----------------------------------------------------------------------------------------------------------------------*/
 
@@ -3674,12 +3674,12 @@ void exit_sys(const char *msg)
     ve sys_clone3 sistem fonksiyonlarını çağıran sarma fonksiyon örnekleri verilmiştir:
 
 
-    pid_t sys_clone(unsigned long flags, void *stack, int *parent_tid, int *child_tid, unsigned long tls)
+    pid_t sys_clone_wrapper(unsigned long flags, void *stack, int *parent_tid, int *child_tid, unsigned long tls)
     {
         return (pid_t)syscall(SYS_clone, flags, stack, parent_tid, child_tid, tls);
     }
 
-    pid_t sys_clone3(struct clone_args *args, size_t size)
+    pid_t sys_clone3_wrapper(struct clone_args *args, size_t size)
     {
         return (pid_t)syscall(SYS_clone3, args, size);
     }
@@ -3738,12 +3738,12 @@ void exit_sys(const char *msg)
 ----------------------------------------------------------------------------------------------------------------------*/
 
 /*----------------------------------------------------------------------------------------------------------------------
-    Şimdi biz fork işlemini clone mekanizmasıyla yapmak isteyelim. Bunun için sys_clone ya da sys_clon3 sistem 
-    fonksiyonlarına bir CLONE_ bayrağının girilmesine gerek yoktur. Tek yapılacak şey alt proses sonandığında üst prosese 
-    SIGCHLD sinyalinin gönderilmesini sağlamaktır. Yukarıda da belirttiğimiz gibi "glibc" küphanesinin clone sarma 
+    Şimdi biz fork işlemini clone mekanizmasıyla yapmak isteyelim. Bunun için sys_clone ya da sys_clone3 sistem 
+    fonksiyonlarına bir CLONE_XXX bayrağının girilmesine gerek yoktur. Tek yapılacak şey alt proses sonlandığında üst prosese 
+    SIGCHLD sinyalinin gönderilmesini sağlamaktır. Yukarıda da belirttiğimiz gibi "glibc" kütüphanesinin clone sarma 
     fonksiyonu bizden fonksiyon adresi ve stack adresi istemektedir. Halbuki fork semantiği böyle değildir. Bu nedenle 
-    fork işlemi için biz "glibc" clone doğrudan kullanamayız. Ancak sys_clone ve sys_clone3 sistem fonksiyonuyla 
-    bunu yapabiliriz. sys_fork sistem fonksiyonu da zaten aynı kernel_clone fonksiyonunu çağırdığını anımsayınız:
+    fork işlemi için biz "glibc" clone fonksiyonunu doğrudan kullanamayız. Ancak sys_clone ve sys_clone3 sistem fonksiyonlarıyla
+    bunu yapabiliriz. sys_fork sistem fonksiyonunun da zaten aynı kernel_clone fonksiyonunu çağırdığını anımsayınız:
 
     SYSCALL_DEFINE0(fork)
     {
@@ -3754,9 +3754,9 @@ void exit_sys(const char *msg)
         return kernel_clone(&args);
     }
 
-    Biz fork işlemini aşağıdaki gibi sys_clone3 fonksiyonunu çağırarak gerçekleştirebiliriz:
+    Biz fork işlemini aşağıdaki gibi sys_clone3 sistem fonksiyonunu çağırarak gerçekleştirebiliriz:
 
-    pid_t sys_clone3(struct clone_args *args, size_t size)
+    pid_t sys_clone3_wrapper(struct clone_args *args, size_t size)
     {
         return (pid_t)syscall(SYS_clone3, args, size);
     }
@@ -3765,10 +3765,10 @@ void exit_sys(const char *msg)
     {
         struct clone_args args = {.exit_signal = SIGCHLD};
 
-        return sys_clone3(&args, sizeof(args));
+        return sys_clone3_wrapper(&args, sizeof(args));
     }
 
-    Aşağıda örnek bütünsel olarak verilmiştir. 
+    Aşağıda örneği bütünsel olarak veriyoruz. 
 ----------------------------------------------------------------------------------------------------------------------*/
 
 #define _GNU_SOURCE
@@ -3778,11 +3778,12 @@ void exit_sys(const char *msg)
 #include <sys/syscall.h>
 #include <linux/sched.h>
 #include <unistd.h>
+#include <signal.h>
 #include <sys/wait.h>
 
 void exit_sys(const char *msg);
 
- pid_t sys_clone3(struct clone_args *args, size_t size)
+ pid_t sys_clone3_wrapper(struct clone_args *args, size_t size)
 {
     return (pid_t)syscall(SYS_clone3, args, size);
 }
@@ -3791,7 +3792,7 @@ pid_t myfork(void)
 {
     struct clone_args args = {.exit_signal = SIGCHLD};
 
-    return sys_clone3(&args, sizeof(args));
+    return sys_clone3_wrapper(&args, sizeof(args));
 }
 
 int main(void)
@@ -3802,10 +3803,10 @@ int main(void)
         exit_sys("myfork");
 
     if (pid == 0) {
-        printf("parent process...\n");
+        printf("child process...\n");
     }
     else {
-        printf("child process...\n");
+        printf("parent process...\n");
         if (waitpid(pid, NULL, 0) == -1)
             exit_sys("waitpid");
     }
@@ -3831,7 +3832,7 @@ void exit_sys(const char *msg)
     if ((pid = sys_clone(SIGCHLD, 0, NULL, NULL, 0)) == -1)
         exit_sys("sys_clone");
 
-    sys_clone fonksiyonun aldığı parametreleri kernel_clone_args yapısına yerleştirerek kernL-clone fonksiyonununu 
+    sys_clone fonksiyonunun aldığı parametreleri kernel_clone_args yapısına yerleştirerek kernL_clone fonksiyonununu 
     çağırdığını anımsayınız:
 
     SYSCALL_DEFINE5(clone, unsigned long, clone_flags, unsigned long, newsp,
@@ -3852,7 +3853,7 @@ void exit_sys(const char *msg)
         return kernel_clone(&args);
     }
     
-    Aşağıda örnek bütünsel olarak verilmiştir. 
+    Aşağıda örneği bütünsel olarak veriyoruz:
 ----------------------------------------------------------------------------------------------------------------------*/
 
 #define _GNU_SOURCE
@@ -3862,18 +3863,19 @@ void exit_sys(const char *msg)
 #include <sys/syscall.h>
 #include <linux/sched.h>
 #include <unistd.h>
+#include <signal.h>
 #include <sys/wait.h>
 
 void exit_sys(const char *msg);
 
-pid_t sys_clone(unsigned long flags, void *stack, int *parent_tid, int *child_tid, unsigned long tls)
+pid_t sys_clone_wrapper(unsigned long flags, void *stack, int *parent_tid, int *child_tid, unsigned long tls)
 {
     return (pid_t)syscall(SYS_clone, flags, stack, parent_tid, child_tid, tls);
 }
 
 pid_t myfork(void)
 {
-   return sys_clone(SIGCHLD, 0, NULL, NULL, 0);
+   return sys_clone_wrapper(SIGCHLD, 0, NULL, NULL, 0);
 }
 
 int main(void)
@@ -3887,7 +3889,7 @@ int main(void)
         printf("parent process...\n");
     }
     else {
-        printf("child process...\n");
+        printf("parent process...\n");
         if (waitpid(pid, NULL, 0) == -1)
             exit_sys("waitpid");
     }
@@ -3903,15 +3905,16 @@ void exit_sys(const char *msg)
 
 /*----------------------------------------------------------------------------------------------------------------------
     Şimdi de "glibc" kütüphanesindeki sarma clone fonksiyonu ile thread yaratmaya bir örnek verelim. Thread yaratmak 
-    için aşağıdaki CLONE_ bayraklarını kullanabiliriz:
+    için aşağıdaki CLONE_XXX bayraklarını kullanabiliriz:
 
     flags =  CLONE_VM | CLONE_FS | CLONE_FILES | CLONE_SIGHAND |
              CLONE_THREAD | CLONE_SYSVSEM |
              CLONE_PARENT_SETTID | CLONE_CHILD_CLEARTID;
 
     Bu bayraklardan görüldüğü gibi yaratılan yeni task_struct içerisindeki önemli alanlar onu yaratan task_struct 
-    nesnesindeki alanlardan sığ kopyalama yoluyla alınmaktadır. Bu bayraklarla yeni yaratılan thread akışı örneğin
-    aonu yaratan akıştaki aynı bellek alanını, aynı dosyaları kullanmaktadır. Yaratım şöyle yapılabilir:
+    nesnesindeki alanlardan sığ kopyalama yoluyla alınmaktadır. Bu bayraklarla yeni yaratılan thread akışı onu 
+    yaratan akıştaki aynı bellek alanını, aynı dosya sistemi bilgilerini, aynı açık dosyaları kullanmaktadır. Yaratım 
+    şöyle yapılabilir:
 
     void *stack;
     int flags;
@@ -3929,23 +3932,23 @@ void exit_sys(const char *msg)
     }
     */
     
-    flags =  CLONE_VM | CLONE_FS | CLONE_FILES | CLONE_SIGHAND |
-             CLONE_THREAD | CLONE_SYSVSEM |
-             CLONE_PARENT_SETTID | CLONE_CHILD_CLEARTID;
+    flags = CLONE_VM | CLONE_FS | CLONE_FILES | CLONE_SIGHAND |
+            CLONE_THREAD | CLONE_SYSVSEM |
+            CLONE_PARENT_SETTID | CLONE_CHILD_CLEARTID;
 
     if ((pid = clone(proc_start, (char *)stack + STACK_SIZE, flags, NULL)) == -1)
         exit_sys("clone");
 
     Burada stack için alan mmap fonksiyonuyla tahsis edilmiştir. Aslında bu tahsisatı biz malloc fonksiyonuyla da 
-    yapabilirdik. Zaten malloc fonksiyonu da 128 KB'tan büyük alanları mmap ile tahssi etmektedir. mmap çağrısındaki
-    MAP_STACK bayrağı da aslında gerekli değildir. Bu bayraüın önemli bir işlevi yoktur. Güncel çekirdeklerde yalnızca 
+    yapabilirdik. Zaten malloc fonksiyonu da 128 KB'tan büyük alanları mmap ile tahsis etmektedir. mmap çağrısındaki
+    MAP_STACK bayrağı da aslında gerekli değildir. Bu bayrağın önemli bir işlevi yoktur. Güncel çekirdeklerde yalnızca 
     tahsisatın büyük sayfalar (huge pages) kullanılarak yapılmasını engellemektedir. 
 
     Burada bir noktaya daha dikkatinizi çekmek istiyoruz. CLONE_THREAD bayrağı girildiğinde yaratılan akış bir alt 
     proses durumunda olmadığı için onun beklenmesi de wait fonksiyonlarıyla yapılamamaktadır. POSIX kütüphanesindeki 
     pthread_join fonksiyonu bu beklemeyi futex mekanizmasını kullanarak yapmaktadır.
 
-    Örnek bütünsel olarak aşağıda verilmiştir.
+    Örneğin bütünsel olarak aşağıda veriyoruz. 
 ----------------------------------------------------------------------------------------------------------------------*/
 
 #define _GNU_SOURCE
@@ -4012,26 +4015,26 @@ void exit_sys(const char *msg)
 
 /*----------------------------------------------------------------------------------------------------------------------
     Peki bir thread'i biz "glibc" kütüphanesinin sarma fonksiyonu yerine doğrudan sys_clone ya da sys_clone3 sistem 
-    fonksiyonlarıyla nasıl yaratabilrdik? Bu sistem fonksiyonları akışı çekirdek içerisinden başlatmaktadır. Dolayısıyla
-    thread akışını bir fonksiyonla başlatmak isterseniz "glibc" kütüphanesindeki clone gibi bir sarma fonksiyon 
-    yazmanız gerekir. 
+    fonksiyonlarıyla nasıl yaratabilirdik? Dolayısıyla thread akışının bir fonksiyondan başlatılabilmesi için "glibc" 
+    kütüphanesindeki clone fonksiyonu gibi bir sarma fonksiyonun yazılması gerekir.
 ----------------------------------------------------------------------------------------------------------------------*/
 
 /*----------------------------------------------------------------------------------------------------------------------
-                                        110. Ders 18/10/2026 - Pazar
+                                            110. Ders 18/10/2026 - Pazar
 ----------------------------------------------------------------------------------------------------------------------*/
 
 /*----------------------------------------------------------------------------------------------------------------------
-    Şimdi çekirdekte sys_fork ve sys_clone, sysclone3 gibi sistem fonksiyonlarının gerçekleştirimi üzerinde duralım. 
-    Daha önce de belirttiğimiz gibi aslında bu bu sistem fonksiyonları hemen ortak kernel_clone fonksiyonunu çağırmaktadır. 
-    Yani çekirdekteki ana clone işlevselliği kernel_clone fonksiyonu tarafından sağlanmaktadır. Bu fonksiyonun export 
-    edilmediğini söylemiştik. kernel_clone fonksiyonun parametrik yapısı şöyledir:
+    Şimdi çekirdekte sys_fork ve sys_clone, sys_clone3 gibi sistem fonksiyonlarının gerçekleştirimi üzerinde duralım. 
+    Daha önce de belirttiğimiz gibi aslında bu sistem fonksiyonları farklı argümanlarla kernel_clone fonksiyonunu 
+    çağırmaktadır. Yani çekirdekteki ana clone işlevselliği kernel_clone fonksiyonu tarafından sağlanmaktadır. Bu 
+    fonksiyonun export edilmediğini söylemiştik. kernel_clone fonksiyonunun parametrik yapısı şöyledir:
 
     pid_t kernel_clone(struct kernel_clone_args *args);
 
-    Fonksiyonun kernel_clone_args isimli bir yapı yapı nesnesinin adresini aldığını daha önce de belirtmiştik. Dolayısıyla
-    aslında sys?forki sys_clone ve sys_clone3 sistem fonksiyonları aldıkları parametreleri kernel_clone_args nesnesine 
-    yerleştirip kernel_clone fonksiyonunu çağırmaktadır. Bu fonksiyonları aşağıda yeniden veriyoruz:
+    Fonksiyonun kernel_clone_args isimli bir yapı nesnesinin adresini aldığını daha önce de belirtmiştik. Dolayısıyla
+    aslında sys_fork, sys_clone ve sys_clone3 sistem fonksiyonları aldıkları parametreleri kernel_clone_args nesnesine 
+    yerleştirip kernel_clone fonksiyonunu çağırmaktadır. Bu fonksiyonların güncel çekirdeklerdeki tanımlamalarını tazelemek 
+    amacıyla aşağıda yeniden veriyoruz:
 
     SYSCALL_DEFINE5(clone, unsigned long, clone_flags, unsigned long, newsp,
 		 int __user *, parent_tidptr,
@@ -4089,8 +4092,8 @@ void exit_sys(const char *msg)
         return kernel_clone(&kargs);
     }
 
-    sys_clone3 fonksiyonunun çağırdığı copy_clone_args_from_user fonksiyonu kullanıcı aalanındaki clone_args yapısının 
-    içeriğine çekirdekteki kernel_clone_args yapısına kopyalamaktadır. 
+    sys_clone3 fonksiyonunun çağırdığı copy_clone_args_from_user fonksiyonu kullanıcı alanındaki clone_args yapısının 
+    içeriğini çekirdekteki kernel_clone_args yapısına kopyalamaktadır. 
 
     kernel_clone fonksiyonu başarı durumunda yeni yaratılan task_struct nesnesinin pid değerine, başarısızlık durumunda 
     ise negatif errno değerine geri dönmektedir. 
@@ -10150,7 +10153,7 @@ int main(int argc, char *argv[], char *envp[])
 ----------------------------------------------------------------------------------------------------------------------*/
 
 /*----------------------------------------------------------------------------------------------------------------------
-    Therad'e ilişkin task_struct nesnesi do_exit fonksiyonu tarafından serbest bırakılmamaktadır. Çünkü task_struct nesnesi 
+    Thread'e ilişkin task_struct nesnesi do_exit fonksiyonu tarafından serbest bırakılmamaktadır. Çünkü task_struct nesnesi 
     ile thread'in çekirdek stack'i birlikte tahsşs edilmektedir. task_struct nesnesinin serbest bırakılması sonraki bir 
     aşamada RCU mekanizması yoluyla yapılmaktadır. task_struct nesnesinin boşaltımı için hazırlıklar do_exit çağrı zincirindeki 
     do_task_dead fonksiyonu tarafından yapılmaktadır:
@@ -10188,7 +10191,7 @@ int main(int argc, char *argv[], char *envp[])
 
     task_struct yapısı içerisindeki signal_struct yapısı türünden signal gösterici elemanı her ne kadar henüz görmediğimiz 
     sinyal işlemleriyle ilgili olsa da aslında prosesin thread'leri arasında paylaşılan bazı önemi bilgilerin tutulmasında 
-    da kullanılmaktadır. Biz bu signa_struct yapısıyla dosya sistemini ele aldığımız bölümde karşılaşmıştık:
+    da kullanılmaktadır. Biz bu signal_struct yapısıyla dosya sistemini ele aldığımız bölümde karşılaşmıştık:
 
     struct task_struct {
         /* ... */
@@ -10198,9 +10201,9 @@ int main(int argc, char *argv[], char *envp[])
         /* ... */
     };
 
-    Bir prosesin tüm thread'leri aynı signal_struct nesnesini göstermektedir. Dolayısıyşa signal_struct yapısı içeisindeki 
+    Bir prosesin tüm thread'leri aynı signal_struct nesnesini kulanmaktadır. Dolayısıyşa signal_struct yapısı içerisindeki 
     bilgiler aslında prosesin tüm thread'leri tarafından ortak olarak kullanılmaktadır. signal_struct yapısı güncel 
-    çekirdeklerde "include/linuc/shched/signal.h" dosyasında tanımlanmıştır. Konu bağlamında bu yapının gropu_exit_code 
+    çekirdeklerde "include/linux/shched/signal.h" dosyasında tanımlanmıştır. Konu bağlamında bu yapının group_exit_code 
     elemanına dikkatinizi çekmek istiyoruz:
 
     struct signal_struct {
@@ -10211,62 +10214,1861 @@ int main(int argc, char *argv[], char *envp[])
        /* ... */
     };
 
-    İşte prosesin çıkış kodu aslında bu signal_struct nesnesinin gropu_exit_code elemanında tutulmaktadır. wait fonksiyonları 
-    çıkış kodunu bu elemandan almaktadır. Bir proses sonandığında çekirdek prosesin tüm thread'lerinin task_struct 
-    nesnelerini yok eder ancak prosesin ana thread'ine ilişkin task_struct nesnesini yok etmez. Prosesin ana thread'i 
-    daha önce sonlanmış olsa bile onun task_struct nesnesi yok edilmemektedir. İşte çekirdek bu nesneyi signal_struct 
-    nesnesinin içerisindeki prosesin çıkış kodunu elde etmek için saklamaktadır. İşte UNIX/Linux dünyasında "proses 
-    sonlandığı halde çıkış kodunun elde edilmesi amacıyla onun kontrol bloğunun serbest bırakılmaması durumuna 
-    hortlak proses (zombie process)" denilmektedir. Biğr thread'in çıkış kodunun kullanıcı alanında pthread_join 
-    fonksiyonuyla elde edildiğini anımsayınız. Her ne kadar thread'ler için de "hortlaklık" terimi kullanılıyorsa 
-    da Linux'ta thread'lerin task_struct nesneleri çıkış kodu için muhafaza edilmemektedir. Thread'lerin çıkış 
-    kodları kullanıcı alanındaki POSIX kütüphanesinin sağladığı thread yapıları içerisinde tutulmaktadır. Bekleme 
-    işlemi de çekirdeğinb futex mekanizmasıyla sağlanmaktadır. Yani özetle bir thread bittiğinde çıkış kodu için 
-    onun task_struct nesnesi muhafaza edilmemektedir ancak proses bittiğinde prosesin ana thread'ine ilişkin task_struct 
+    İşte prosesin çıkış kodu aslında bu signal_struct nesnesinin group_exit_code elemanında tutulmaktadır. wait 
+    fonksiyonları çıkış kodunu bu elemandan almaktadır. Bir proses sonandığında çekirdek prosesin tüm thread'lerinin 
+    task_struct nesnelerini yok eder ancak prosesin ana thread'ine ilişkin task_struct nesnesini yok etmez. Prosesin 
+    ana thread'i daha önce sonlanmış olsa bile onun task_struct nesnesi yok edilmemektedir. İşte çekirdek bu nesneyi 
+    signal_struct nesnesinin içerisindeki prosesin çıkış kodunu elde etmek için saklamaktadır. UNIX/Linux dünyasında 
+    "proses sonlandığı halde çıkış kodunun elde edilmesi amacıyla onun kontrol bloğunun serbest bırakılmaması durumuna 
+    hortlak proses (zombie process)" denildiğini anımsayınız. Bildiğiniz gibi bir thread'in çıkış kodu kullanıcı 
+    alanında pthread_join fonksiyonuyla elde edilmektedir. Her ne kadar thread'ler için de "hortlaklık" terimi 
+    kullanılıyor olsa da Linux'ta thread'lerin task_struct nesneleri çıkış kodu için muhafaza edilmemektedir. Thread'lerin 
+    çıkış kodları kullanıcı alanındaki POSIX kütüphanesinin sağladığı thread yapıları içerisinde tutulmaktadır. Bekleme 
+    işlemi de çekirdeğin futex mekanizması yoluyla sağlanmaktadır. Yani özetle bir thread sonlandığında çıkış kodu için 
+    onun task_struct nesnesi muhafaza edilmemektedir ancak proses sonlandığında prosesin ana thread'ine ilişkin task_struct 
     nesnesi muhafaza edilmektedir. 
 ----------------------------------------------------------------------------------------------------------------------*/
 
 /*----------------------------------------------------------------------------------------------------------------------
-                                                
+                                        121. Ders 05/12/2026 - Cumartesi
 ----------------------------------------------------------------------------------------------------------------------*/
 
 /*----------------------------------------------------------------------------------------------------------------------
-                                                
+    task_struct nesnesi içeirsindeki sonlanmaya ilişkin önemli alanlar şunlardır:
+
+    struct task_struct {
+        /* ... */
+
+        struct signal_struct	*signal;
+
+        int				exit_state;
+        int				exit_code;
+        int				exit_signal;
+
+        /* ... */
+    };
+
+    task_struct nesnesinin exit_code elemanı daha önce de belirttiğimiz gibi thread'in çıkış kodunu tutmaktadır. Yani 
+    bu eleman tüm prosesin değil yalnızca task_struct nesnesine ilişkin thread'in çıkış kodunu tutmakta kullanılmaktadır. 
+    Thread sys_exit gibi bir sistem fonksiyonuyla sonlandırıldığında thread'in çıkış kodu bu elemana yerleştirilmektedir. 
+    pthread kütüphanesi bu değeri alarak kullanıcı alanındaki thread nesnesine taşımaktadır. Eğer sonlanan thread 
+    prosesin son thread'iyse prosesin çıkış kodu bu elemandan alınmaktadır. Diğer durumlarda prosesin çıkış kodu 
+    singal_struct nesnesindne elde edilmektedir. task_struct yapısındaki exit_state elemanı thread'in sonlanma süreci 
+    içerisindeki geçici durumları tutmaktadır. Bu elemana süreç içerisinde şu değerler set edilebilmektedir:
+
+    ┌─────────────┬──────────┬──────┬──────────────────────────────────────────────┐
+    │   Sembol    │  Değer   │  ps  │                   Anlamı                     │
+    ├─────────────┼──────────┼──────┼──────────────────────────────────────────────┤
+    │ 0           │ 0x00     │ -    │ Thread çalışıyor; exit_notify() öncesi       │
+    │ EXIT_DEAD   │ 0x10     │ X    │ Toplanıyor/toplandı; release_task()          │
+    │ EXIT_ZOMBIE │ 0x20     │ Z    │ Zombi; üst prosesin wait() işlemini bekliyor │
+    │ EXIT_TRACE  │ 0x30     │ Z    │ Tracer topluyor; sonra ZOMBIE/DEAD           │
+    └─────────────┴──────────┴──────┴──────────────────────────────────────────────┘
+
+    exit_signal elemanı proses sonlandığında ğst prosese gönderilecek sinyal numarasını belirtmektedir. Thread'ler 
+    onu yaratan thread'lere sinyal göndermezler. Yalnızca prosesler kendi üst proseslerin sonlanma oluştuğunda sinyal 
+    göndermektedir. Dolayısıyla bu eleman thread'ler söz konusu olduğunda kullanılmamaktadır. Prosesin asıl çıkış kodunun 
+    signal_struct nesnesin içerisinde group_exit_code elemanında tutulduğunu belirtmiştik. wait fonksiyonları prosesin 
+    çıkış kodunu bıradan almaktadır. Ancak prosesin diğer thread'leri (ana thread de bunun içinde olabilir) sonlanmışsa 
+    ve prosesin tek bir thread'i kalıp o thread de sonlanıyorsa bu duurmda prosesin çıkış kodu prosesin ana therad'ine 
+    ilişkin task_struct nesnesinin exit_code elemanından elde edilmektedir. Bu kontrol wait akışı içerisinde wait_task_zombie
+    fonksiyonunda şöyle yapılmaktadır:
+
+    status = (p->signal->flags & SIGNAL_GROUP_EXIT)
+         ? p->signal->group_exit_code
+         : p->exit_code;          /* p == group leader */
+
+    Burada eğer signal_struct nensesi içerisindeki flags elemanında SIGNAL_GROUP_EXIT bayrağı set edilmişse bu durumda
+    normal bir proses sonlandıırlması söz konusudur ve prosesin çıkış kodu signal_struct nesnesindeki group_exit_code 
+    elemanından elde edilmektedir. Eğer SIGNAL_GROUP_EXIT bayrağı set edilmemişse proses "son thread sonlandığı için" 
+    sonlanmaktadır. Bu duurmda proseisn çıkış kodu task_struct nesnesindeki exit_code elemanından elde edilmektedir. 
 ----------------------------------------------------------------------------------------------------------------------*/
 
 /*----------------------------------------------------------------------------------------------------------------------
-                                                
+    Güncel Çekirdeklerdeki wait sistem fonksiyonları şunlardır:
+
+    sys_waitpid
+    sys_wait4
+    sys_waitid
+
+    sys_waitpid fonksiyonu 64 bit mimarilerde bulunmamaktadır. Dolayısıyla güncel çekirdeklerde ana sistem fonksiyonları 
+    sys_wait4 ve sys_waitid fonksiyonlarıdır. Bunların temel işlevlerini aşağıda bir tablo halinde veriyoruz:
+
+    ┌───────────────────┬────────────────────────────────────────────────────────────┐
+    │ Sistem Fonksiyonu │                           İşlevi                           │
+    ├───────────────────┼────────────────────────────────────────────────────────────┤
+    │ sys_waitpid       │ waitpid(2) sistem fonksiyonunun çekirdek karşılığıdır;     │
+    │                   │ yalnızca __ARCH_WANT_SYS_WAITPID tanımlayan mimarilerde    │
+    │                   │ (ör. i386) vardır, x86_64'te yoktur. Doğrudan              │
+    │                   │ kernel_wait4(pid, stat_addr, options, NULL) çağırır, yani  │
+    │                   │ rusage vermeyen bir wait4'tür. Güncel glibc bu sistem      │
+    │                   │ fonksiyonunu kullanmaz.                                    │
+    ├───────────────────┼────────────────────────────────────────────────────────────┤
+    │ sys_wait4         │ Linux'ta wait ailesinin asıl sistem fonksiyonudur. options │
+    │                   │ değerini doğrular, WEXITED bayrağını ekler, pid değerini   │
+    │                   │ PIDTYPE_PID, PIDTYPE_PGID ya da PIDTYPE_MAX (herhangi      │
+    │                   │ biri) türüne çevirir ve kernel_wait4() üzerinden do_wait() │
+    │                   │ çağırır. Çıkış kodunu stat_addr'e, kaynak kullanım         │
+    │                   │ bilgisini isteğe bağlı olarak rusage'a yazar; dönüş değeri │
+    │                   │ beklenen prosesin pid'idir.                                │
+    ├───────────────────┼────────────────────────────────────────────────────────────┤
+    │ sys_waitid        │ Beklenecek prosesi idtype (P_ALL, P_PID, P_PGID, P_PIDFD)  │
+    │                   │ ve id ile seçer, kernel_waitid() üzerinden do_wait()       │
+    │                   │ çağırır. Sonucu siginfo_t yapısına, kaynak kullanım        │
+    │                   │ bilgisini isteğe bağlı 5. argüman olan rusage'a yazar.     │
+    │                   │ WEXITED, WSTOPPED, WCONTINUED bayraklarından en az biri    │
+    │                   │ gerekir; başarıda pid değil 0 döner.                       │
+    └───────────────────┴────────────────────────────────────────────────────────────┘
+
+    Linux sistemlerinde "glibc" kütüphanesinin barındırdığı wait fonksiyonları ise şunlardır:
+
+    ┌──────────────────────────┬───────────┬────────────────────────────────────┐
+    │     glibc Fonksiyonu     │   POSIX   │       Yapılan Sistem Çağrısı       │
+    ├──────────────────────────┼───────────┼────────────────────────────────────┤
+    │ wait(st)                 │ Evet      │ sys_wait4(-1, st, 0, NULL)         │
+    │ waitpid(pid, st, opt)    │ Evet      │ sys_wait4(pid, st, opt, NULL)      │
+    │ wait3(st, opt, ru)       │ Hayır (1) │ sys_wait4(-1, st, opt, ru)         │
+    │ wait4(pid, st, opt, ru)  │ Hayır (2) │ sys_wait4(pid, st, opt, ru)        │
+    │ waitid(idt, id, ip, opt) │ Evet (3)  │ sys_waitid(idt, id, ip, opt, NULL) │
+    └──────────────────────────┴───────────┴────────────────────────────────────┘
+
+    1. wait3: 4.3BSD kökenli. SUSv2 onu LEGACY olarak işaretledi, POSIX.1-2001 (SUSv3) ile standarttan çıkarıldı.
+    2. wait4: 4.3BSD kökenli ve hiçbir zaman POSIX'e girmedi.
+    3. waitid: SVr4 kökenli. POSIX.1-2001'de XSI eklentisiydi, POSIX.1-2008 ile base standarda taşındı.
+
+    Görüldüğü gibi kullanıcı alanındaki "glibc" wait fonksiyonlarının biri hariç hepsi güncel çekirdeklerde sys_wait4 
+    sistem fonksiyonunu çağırmaktadır.  Bu wait fonksiyonlarının işlevlerini "UNIX/Linux Sistem Programlama" kursumuzda 
+    ele almıştık. Burada kısa bir anımsatma yamak istiyoruz:
+
+    ┌───────────┬────────────────────────────────────────────────────────────┐
+    │ Fonksiyon │                           İşlevi                           │
+    ├───────────┼────────────────────────────────────────────────────────────┤
+    │ wait      │ İlk sonlanan herhangi bir alt prosesin çıkış kodunu elde   │
+    │           │ eder. Henüz sonlanmış bir alt proses yoksa bloke olur.     │
+    ├───────────┼────────────────────────────────────────────────────────────┤
+    │ waitpid   │ pid ile belirtilen alt prosesi bekler: pid > 0 ise o       │
+    │           │ prosesi, pid == -1 ise herhangi birini, pid == 0 ya da     │
+    │           │ pid < -1 ise bir proses grubundaki alt prosesleri bekler.  │
+    │           │ WNOHANG ile bloke olmadan sorgulama, WUNTRACED/WCONTINUED  │
+    │           │ ile durdurulma ve devam etme olaylarını da alma imkânı     │
+    │           │ verir.                                                     │
+    ├───────────┼────────────────────────────────────────────────────────────┤
+    │ wait3     │ Herhangi bir alt prosesi bekler. wait'ten farkı options    │
+    │           │ alması ve alt prosesin kaynak kullanım bilgisini (struct   │
+    │           │ rusage) de vermesidir (BSD).                               │
+    ├───────────┼────────────────────────────────────────────────────────────┤
+    │ wait4     │ waitpid gibi pid ile seçilen alt prosesi bekler, ayrıca    │
+    │           │ kaynak kullanım bilgisini (struct rusage) de verir (BSD).  │
+    ├───────────┼────────────────────────────────────────────────────────────┤
+    │ waitid    │ Beklenecek prosesi idtype (P_PID, P_PGID, P_ALL, P_PIDFD)  │
+    │           │ ve id ile seçer, sonucu siginfo_t yapısına yazar.          │
+    │           │ Beklenecek olaylar WEXITED, WSTOPPED, WCONTINUED ile       │
+    │           │ açıkça belirtilir; WNOWAIT ile durum alınır ama proses     │
+    │           │ zombie olarak bırakılır.                                   │
+    └───────────┴────────────────────────────────────────────────────────────┘
+
 ----------------------------------------------------------------------------------------------------------------------*/
 
 /*----------------------------------------------------------------------------------------------------------------------
-                                                
+    wait sistem fonksiyonları temelde üç işlem yapmaktadır: 
+    
+    1) Alt prosesi seçme                                               
+    2) Gerekiyorsa alt prosesi bekleme
+    3) Alt prosesten bilgileri alma 
+
+    Alt prosesin seçilmesi wait çağrılarının argümanlarına bakılarak belirlenmektedir. wait sistem fonksiyonları prosesin
+    alt proseslerini dolaşıp beklemeye konu olan alt prosesin task_struct nesnesini elde etmektedir. Eğer ilgilenilen 
+    olay gerçekleşmediyse prosesi bloke ederek bekletmektedir. Nihayet alt prosesin bilgilerini ilgili task_struct 
+    nesnesinden almaktadır. 
+
+    wait fonksiyonlarının kullanıcı modundan itibaren yolcuğunu kabaca aşağıdaki akışla betimleyebiliriz:
+
+    exit(n)       ──► sys_exit       ──► do_exit((n & 0xff) << 8)       ──► tsk->exit_code
+    exit_group(n) ──► sys_exit_group ──► do_group_exit((n & 0xff) << 8) ──► signal->group_exit_code
+    sinyal ile ölüm (SIGKILL vs)     ──► do_group_exit(signr)           ──► signal->group_exit_code
+
+   
+    Kullanıcı modu:  wait()   waitpid()   wait3()   wait4()         waitid()
+    (int *wstatus)   └────────┴───────────┴─────────┘                  │    (siginfo_t)
+                                   │                                   │
+    Sistem fonksiyonu:         sys_wait4                           sys_waitid   (5b) info.status ──► infop->si_status
+                                   │                                   │
+                              kernel_wait4                        kernel_waitid
+                                   │  (5a) wo.wo_stat ──► *stat_addr   │
+                                   │                         kernel_waitid_prepare
+                                   └────────────────┬──────────────────┘
+                                                    │
+    TARA / GEREKİRSE UYU                         do_wait
+                                                    │
+                                                __do_wait
+                                       ┌────────────┼─────────────┐
+                                 do_wait_pid do_wait_thread ptrace_do_wait
+                                       └────────────┼─────────────┘
+                                                    │
+    SEÇ                                    wait_consider_task
+                                                    ├─ eligible_child
+                                                    │    └─ eligible_pid
+                                                    │
+    TOPLA                                           ├─ wait_task_zombie       (sonlanma)
+                                                    │    ├─ status = group_exit_code / exit_code  (1) ◄── ÇIKIŞ KODU BURADA ALINIR
+                                                    │    ├─ wo->wo_stat = status                  (2)  wait4 yolu için saklanır
+                                                    │    ├─ release_task                          (3)  zombie kaldırılır
+                                                    │    └─ infop->status = status >> 8           (4)  waitid yolu için (yerel status'tan)
+                                                    ├─ wait_task_stopped      (durma: (exit_code << 8) | 0x7f)
+                                                    └─ wait_task_continued    (devam: 0xffff)
+
+    sys_wait4 sistem fonksiyonu "kernel/exit.c" dosyası içerisinde şöyle tanımlanmıştır:
+
+    SYSCALL_DEFINE4(wait4, pid_t, upid, int __user *, stat_addr,
+		            int, options, struct rusage __user *, ru)
+    {
+        struct rusage r;
+        long err = kernel_wait4(upid, stat_addr, options, ru ? &r : NULL);
+
+        if (err > 0) {
+            if (ru && copy_to_user(ru, &r, sizeof(struct rusage)))
+                return -EFAULT;
+        }
+        return err;
+    }
+
+    sys_wait4 sistem fonksiyonun parametreleri ve anlamları şöyledir:
+
+    ┌───────────┬────────────────────────┬──────────────────────────────────────────────────────────┐
+    │ Parametre │          Tür           │                          Anlamı                          │
+    ├───────────┼────────────────────────┼──────────────────────────────────────────────────────────┤
+    │ upid      │ pid_t                  │ Beklenecek alt prosesi seçer: upid > 0 ise o pid'e sahip │
+    │           │                        │ alt proses (PIDTYPE_PID), upid == -1 ise herhangi bir    │
+    │           │                        │ alt proses (PIDTYPE_MAX), upid == 0 ise çağıranın proses │
+    │           │                        │ grubundaki alt prosesler, upid < -1 ise grup id'si       │
+    │           │                        │ |upid| olan proses grubundaki alt prosesler              │
+    │           │                        │ (PIDTYPE_PGID). upid == INT_MIN için -ESRCH döner.       │
+    ├───────────┼────────────────────────┼──────────────────────────────────────────────────────────┤
+    │ stat_addr │ int __user *           │ Durum bilgisinin yazılacağı kullanıcı alanı adresi.      │
+    │           │                        │ Çıkış kodu, sonlandıran sinyal, core dump bayrağı ya da  │
+    │           │                        │ durdurulma bilgisi buraya kodlanarak yazılır (WIFEXITED, │
+    │           │                        │ WEXITSTATUS vs makrolarıyla çözülür). NULL geçilebilir.  │
+    ├───────────┼────────────────────────┼──────────────────────────────────────────────────────────┤
+    │ options   │ int                    │ Bekleme davranışını belirleyen bayraklar: WNOHANG,       │
+    │           │                        │ WUNTRACED, WCONTINUED ve Linux'a özgü __WNOTHREAD,       │
+    │           │                        │ __WCLONE, __WALL. Bunların dışındaki bir bit -EINVAL ile │
+    │           │                        │ sonuçlanır. Çekirdek bu değere WEXITED bayrağını kendisi │
+    │           │                        │ ekler.                                                   │
+    ├───────────┼────────────────────────┼──────────────────────────────────────────────────────────┤
+    │ ru        │ struct rusage __user * │ NULL değilse beklenen alt prosesin kaynak kullanım       │
+    │           │                        │ bilgisi (CPU zamanları, page fault sayıları, maxrss vs)  │
+    │           │                        │ bu kullanıcı alanı adresine kopyalanır. NULL             │
+    │           │                        │ geçilebilir.                                             │
+    └───────────┴────────────────────────┴──────────────────────────────────────────────────────────┘
+
+    Görüldüğü gibi sys_wait4 sistem fonksiyonu hemen kernel_wait çekirdek fonksiyonu çağırmaktadır. Güncel çekirdeklerde
+    bu fonksiyon şöyle tanımlanmıştır:
+
+    long kernel_wait4(pid_t upid, int __user *stat_addr, int options,
+		              struct rusage *ru)
+    {
+        struct wait_opts wo;
+        struct pid *pid = NULL;
+        enum pid_type type;
+        long ret;
+
+        if (options & ~(WNOHANG|WUNTRACED|WCONTINUED|
+                __WNOTHREAD|__WCLONE|__WALL))
+            return -EINVAL;
+
+        /* -INT_MIN is not defined */
+        if (upid == INT_MIN)
+            return -ESRCH;
+
+        if (upid == -1)
+            type = PIDTYPE_MAX;
+        else if (upid < 0) {
+            type = PIDTYPE_PGID;
+            pid = find_get_pid(-upid);
+        } else if (upid == 0) {
+            type = PIDTYPE_PGID;
+            pid = get_task_pid(current, PIDTYPE_PGID);
+        } else /* upid > 0 */ {
+            type = PIDTYPE_PID;
+            pid = find_get_pid(upid);
+        }
+
+        wo.wo_type	= type;
+        wo.wo_pid	= pid;
+        wo.wo_flags	= options | WEXITED;
+        wo.wo_info	= NULL;
+        wo.wo_stat	= 0;
+        wo.wo_rusage	= ru;
+        ret = do_wait(&wo);
+        put_pid(pid);
+        if (ret > 0 && stat_addr && put_user(wo.wo_stat, stat_addr))
+            ret = -EFAULT;
+
+        return ret;
+    }
+
+    Burada önce fonksiyonun upid parametresine bakılarak beklenecek hedef alt proses belirlenmeye çalışılmıştır:
+
+    /* ... */
+
+    if (upid == -1)
+		type = PIDTYPE_MAX;
+	else if (upid < 0) {
+		type = PIDTYPE_PGID;
+		pid = find_get_pid(-upid);
+	} else if (upid == 0) {
+		type = PIDTYPE_PGID;
+		pid = get_task_pid(current, PIDTYPE_PGID);
+	} else /* upid > 0 */ {
+		type = PIDTYPE_PID;
+		pid = find_get_pid(upid);
+	}
+    /* ... */
+
+    Bekleme sürecine ilişkin bilgiler fonksiyon tarafından wait_opts yapısı türünden bir nesnenin içerisinde saklanmaktadır:
+
+    struct wait_opts wo;
+    /* ... */
+
+    wo.wo_type	= type;
+	wo.wo_pid	= pid;
+	wo.wo_flags	= options | WEXITED;
+	wo.wo_info	= NULL;
+	wo.wo_stat	= 0;
+	wo.wo_rusage	= ru;
+
+    Artık beklenecek hedef alt proses tespit edilmiştir. Ya onun içerisinden hedeflenen bilgi alınacak ya da bloke 
+    oluşturularak ilgili olay gerçekleşene kadar proses bloke edilecektir:
+
+    ret = do_wait(&wo);
+    
+    do_wait fonksyonu aynı dosyada şöyle tanımlanmıştır:
+
+    static long do_wait(struct wait_opts *wo)
+    {
+        int retval;
+
+        trace_sched_process_wait(wo->wo_pid);
+
+        init_waitqueue_func_entry(&wo->child_wait, child_wait_callback);
+        wo->child_wait.private = current;
+        add_wait_queue(&current->signal->wait_chldexit, &wo->child_wait);
+
+        do {
+            set_current_state(TASK_INTERRUPTIBLE | TASK_FREEZABLE);
+            retval = __do_wait(wo);
+            if (retval != -ERESTARTSYS)
+                break;
+            if (signal_pending(current))
+                break;
+            schedule();
+        } while (1);
+
+        __set_current_state(TASK_RUNNING);
+        remove_wait_queue(&current->signal->wait_chldexit, &wo->child_wait);
+        return retval;
+    }
+
+    Burada görüldüğü gibi do_wait fonksiyonu __do_wait fonksiyonunu çağırmaktadır. __do_wait fonksiyonunun geri 
+    dönüş değerine bakılıp fonksiyon bekleme yapmıyorsa bekleme yapmıyorsa schedule fonksiyonu çağrılmamıştır. 
+    Anımsanacağı gibi schedule fonksiyonu task_struct nesnesini çalışma kuyruğundan çıkartıp sıradaki thread'i 
+    CPU'ya atamaktadır.__do_wait thread fonksiyonu da aynı dosyada şöyle tanımlanmıştır:
+
+    long __do_wait(struct wait_opts *wo)
+    {
+        long retval;
+
+        /*
+        * If there is nothing that can match our criteria, just get out.
+        * We will clear ->notask_error to zero if we see any child that
+        * might later match our criteria, even if we are not able to reap
+        * it yet.
+        */
+        wo->notask_error = -ECHILD;
+        if ((wo->wo_type < PIDTYPE_MAX) &&
+        (!wo->wo_pid || !pid_has_task(wo->wo_pid, wo->wo_type)))
+            goto notask;
+
+        read_lock(&tasklist_lock);
+
+        if (wo->wo_type == PIDTYPE_PID) {
+            retval = do_wait_pid(wo);
+            if (retval)
+                return retval;
+        } else {
+            struct task_struct *tsk = current;
+
+            do {
+                retval = do_wait_thread(wo, tsk);
+                if (retval)
+                    return retval;
+
+                retval = ptrace_do_wait(wo, tsk);
+                if (retval)
+                    return retval;
+
+                if (wo->wo_flags & __WNOTHREAD)
+                    break;
+            } while_each_thread(current, tsk);
+        }
+        read_unlock(&tasklist_lock);
+
+    notask:
+        retval = wo->notask_error;
+        if (!retval && !(wo->wo_flags & WNOHANG))
+            return -ERESTARTSYS;
+
+        return retval;
+    }
+    
+    Peki prosesin çıkış kodu bu wait akışında tam olarak nerede alınmaktadır? İşte bu işlem aşağıdaki akışta wait_task_zombie
+    fonksiyonun içerisinee yapılmaktadır. Bu fonksiyonun içerisinde çıkış kodunun alındığı kod parçası şmyledir:
+
+    status = (p->signal->flags & SIGNAL_GROUP_EXIT)
+        ? p->signal->group_exit_code : p->exit_code;
+    wo->wo_stat = status;
+    /* ... */
+    if (state == EXIT_DEAD)
+        release_task(p);
+    /* ... */
+    if (infop) {
+        if ((status & 0x7f) == 0) {
+            infop->cause = CLD_EXITED;
+            infop->status = status >> 8;
+        } else {
+            infop->cause = (status & 0x80) ? CLD_DUMPED : CLD_KILLED;
+            infop->status = status & 0x7f;
+        }
+        /* ... */
+    }
+
+    Sistem fonksiyonunun (dolayısıyla kullanıcı alanındak wait fonksiyonlarının) geri döndürdüğü durum bilgisinin 
+    bitleri şöyle oluşturulmaktadır:
+
+    ┌───────────┬──────────────────────────────┬─────────────────────────┐
+    │   Bitler  │            İçerik            │      Çözen Makro        │
+    ├───────────┼──────────────────────────────┼─────────────────────────┤
+    │ 0..6      │ Sonlandıran sinyal (0: exit) │ WTERMSIG, WIFEXITED     │
+    │ 7         │ Core dump bayrağı            │ WCOREDUMP               │
+    │ 8..15     │ exit(n) değerinin düşük baytı│ WEXITSTATUS             │
+    └───────────┴──────────────────────────────┴─────────────────────────┘
+
+    Görüldüğü gibi wait fonksiyonları yalnızca prosesin çıkış kodunu vermemektedir. Eğer proses bir sinyalle sonladırılmışsa
+    sonlandırmaya yol açan sinyalin numarası da verilmektedir. Prosesin çıkmış kodunun [0, 255] olması gerektiğine dşikkat 
+    ediniz. 
 ----------------------------------------------------------------------------------------------------------------------*/
 
 /*----------------------------------------------------------------------------------------------------------------------
-                                                
+                                        122. Ders 06/12/2026 - Pazar                                    
 ----------------------------------------------------------------------------------------------------------------------*/
 
 /*----------------------------------------------------------------------------------------------------------------------
-                                                
+    Kursumuzun bu bölümünde Linux çekirdeğinin "takas (swapping)" mekanizması üzerinde duracağız. Bellek yönetimi konusunda
+    takas mekanizması hakkında temel bazı bilgiler vermiştik. O bölümlerde bellek baskısı oluştuğunda sayfa geri alımı 
+    yapılırken içeriği bozulmuş sayfaların diskte takas alanlarında saklandığını ve yeninden yüklemenin o takas alanlarından 
+    yapıldığını belirtmiştik. Bu bölümde çekirdek bağlamında konunun ayrıntıları üzerinde duracağız. 
 ----------------------------------------------------------------------------------------------------------------------*/
 
 /*----------------------------------------------------------------------------------------------------------------------
-                                                
+    Linux sistemlerinde takas alanları iki biçimde bulunabilmektedir:
+
+    1) Disk bölümü biçiminde
+    2) Normal bir dosya biçiminde
+
+    Tabii disk bölümleri de aslında blok aygıt sürücüleri tarafından bir dosya gibi gösterilmektedir. Dolayısıyla aslında 
+    iki takas alanı arasında yönetimsel bir fark yoktur. Bir Linux dağıtımını yüklerken dağıtıma da bağlı olarak takas 
+    alanları yükleme sırasında oluşturulmaktadır. Ancak yükleme sırasında sistem yneticisi isterse bu konuda kararlarda
+    etkili de olabilmektedir. Eskiden takas işlemleri için ayrı bir disk bölümünün oluşturulması tercih ediliyordu. 
+    Son zamanlarda takas alanları daha çok dosya biçimine oluşturulmaktadır. Eskiden 2.6 çekirdekleri öncesinde takas 
+    alanlarının disk bölümü biçiminde oluşturulması daha yüksek bir performans sağlıyordu. Ancak 2.6 çekirdekleriyle 
+    birlikte artık böyle bir performans avantajı ortadan kalkmıştır. Aşağıdaki tabloda takas alanlarının disk bölümü 
+    ya da dosa biçiminde oluturulması çeşitli bakımlardan karşılaştırılmıştır:
+
+    ┌───────────────────────────┬─────────────────────────────┬───────────────────────────────┐
+    │           Ölçüt           │         Disk Bölümü         │         Takas Dosyası         │
+    ├───────────────────────────┼─────────────────────────────┼───────────────────────────────┤
+    │ Performans                │ Tek extent, en düşük ek yük │ Pratikte eşdeğer              │
+    │ Boyut değiştirme          │ Zor (yeniden bölümleme/LVM) │ Kolay (fallocate + mkswap)    │
+    │ Oluşturma zamanı          │ Kurulumda planlanmalı       │ Her an, sistem çalışırken     │
+    │ Hibernation               │ Basit: resume=/dev/sdXN     │ Ek olarak resume_offset=      │
+    │ Dosya sistemi bağımlılığı │ Yok                         │ swap_activate desteği şart    │
+    │ CoW dosya sistemleri      │ Etkilenmez                  │ Btrfs: NOCOW ve kısıtlar      │
+    │ Şifreleme                 │ dm-crypt, rastgele anahtar  │ FS'nin şifrelemesini alır     │
+    │ Disk üzerindeki yerleşim  │ Her zaman bitişik           │ Parçalı olabilir (extent)     │
+    └───────────────────────────┴─────────────────────────────┴───────────────────────────────┘
+
+    Peki bir Linux sisteminin çalışabilmesi için takas alanın var olması zorunlu mudur? Hayır, böyle bir zorunluluk 
+    yoktur. Yani Linux çekirdeği herhangi bir takas alanı oluşturulmuş olmasa da çalışabilmektedir. Zaten gömülü Linux 
+    sistemlerinin büyük bölümünde bir takas alanı kullanılmamaktadır. Peki sistemde bir takas alanı yoksa ve fiziksel 
+    bellek tıka basa dolmuşsa sayfa geri alımı sırasında ne olmaktadır? İşte eğer sistemde bir takas alanı yoksa ve 
+    fiziksel bellek tıka basa dolmuşsa dosya tabanlı read-only sayfalar dosyalardan karşılanabileceği için fiziksel 
+    bellekten atılmaktadır. Ancak bu da mümkün değilse artık sistem bir limit durumuna gelmiştir ve Linux çekirdeği 
+    OOM Killer devereye sokarak fiziksel bellekte yer açmak için prosesleri öldürmeye başlar. Yani böyle bir sistemde 
+    bellek basıkısı proseslerin yok edilmesine yol açabilmektedir. Tabii gömülü sistemler zaten belli hedefleri 
+    gerçekleştirmek amacıyla ve genellikle öngörülebilir limitlerle oluşturulmaktadır. Yani bu tür sistemlerde tasarımcı 
+    zaten bellek baskısı olumayacak biçimde sistemi kurulamış olmaktadır. Bir Linux sistemini read-only bir bellekten 
+    boot ettiğimizi düşünelim. (Örneğin eskiden Linux CD, DVD'den boot edilebiliyordu.) Bu read-only bellekte bir 
+    takas alanı oluşturulamadığı için oradaki Linux sistemi de takas alanına sahip olamayacaktır. Takas işlemleri 
+    zaman aldığı için genel olarak gerçek zamanlı (real-time) sistemlerde takas mekanizması kullanılmamaktadır. 
+    Aşağıdaki tabloda takas alanlarının kullanılmadığı tipik sistemleri listeliyoruz:
+
+    ┌───────────────────────────┬───────────────────────────────┬────────────────────────┐
+    │        Sistem Türü        │    Takas Bulunmama Nedeni     │   Örnek / Alternatif   │
+    ├───────────────────────────┼───────────────────────────────┼────────────────────────┤
+    │ Gömülü sistemler          │ Flash ömrü, kısıtlı depolama  │ OpenWrt, Yocto; zram   │
+    │ Gerçek zamanlı sistemler  │ Page fault gecikmesi belirsiz │ PREEMPT_RT; mlockall() │
+    │ Live CD/USB sistemleri    │ Kalıcı yazılabilir disk yok   │ tmpfs + squashfs kök   │
+    │ Disksiz (PXE/NFS root)    │ Yerel disk yok                │ Thin client, cluster   │
+    │ Kubernetes düğümleri      │ kubelet bellek muhasebesi     │ failSwapOn (kubelet)   │
+    │ Bulut VM imajları         │ Ağ diski G/Ç maliyeti         │ EC2, GCE varsayılanı   │
+    │ HPC hesaplama düğümleri   │ Takas kaynaklı jitter         │ Slurm/MPI düğümleri    │
+    │ Gizlilik odaklı sistemler │ Veri diske sızmamalı          │ Tails; şifreli takas   │
+    └───────────────────────────┴───────────────────────────────┴────────────────────────┘
 ----------------------------------------------------------------------------------------------------------------------*/
 
 /*----------------------------------------------------------------------------------------------------------------------
-                                                
+    Çalışan bir Linux sisteminde çekirdek tarafdan kullanılan takas alanları "/proc/swaps" dosyası yoluyla görüntülenebilir. 
+    Örneğin:
+
+    $ cat swaps
+    Filename				Type		Size		Used		Priority
+    /swapfile               file		3991548		269696		-2
+
+    Bu sistemde kök dizinde "swapfile" isimli tek bir takas dosyası kullanılmaktadır. Buradaki uzunluklar MB cinsindendir. 
+
+    Takas alanları "swapon" komutuyla görüntülenebilmektedir. Aslında bu komut zaten "/proc/swaps" dosyasından bilgileri 
+    almaktadır. Örneğin:
+
+    $ swapon 
+    NAME      TYPE SIZE   USED PRIO
+    /swapfile file 3,8G 272,9M   -2
+
+    Yine "free" komutu hem fiziksel bellekte boş yer bilgisini hem de takas alanlarındaki boş yer bilgisini vermektedir. 
+    Örneğin:
+
+    $ free
+                 total        used        free      shared  buff/cache   available
+    Bellek:      3960552     1980732      676956       64428     1651484     1979820
+    Takas:       3991548      279404     3712144
+
+    free komutunu "-h" seçeneği ile kullanırsak daha okunaklı bir çıktı elde ederiz:
+
+    $ free -h
+                total        used        free      shared  buff/cache   available
+    Bellek:        3,8Gi       1,9Gi       656Mi        62Mi       1,6Gi       1,9Gi
+    Takas:         3,8Gi       272Mi       3,5Gi
+
+    Linux dağıtımlarını kurarken eğer otomatik bir kurulum yapıyorsanız çoğu dağıtım dağıtım takas alanını artık 
+    kök dizinde bir dosya biçiminde oluşturmaktadır. Varsayılan takas alanını da elde kullanılabilir  fiziksel RAM 
+    miktarına göre belirlemektedir. Örneğin Ubuntu türevi Linux dağıtımlarında kullanılabilir bazı fiziksel RAM
+    miktarlarına göre varsayılan takas alanlarının genişlikleri şöyledir:
+
+    ┌──────────┬────────────────────┐
+    │   RAM    │ Takas Dosyası Boyu │
+    ├──────────┼────────────────────┤
+    │   2 GB   │        6 GB        │
+    │   5 GB   │        3 GB        │
+    │   8 GB   │        2 GB        │
+    │  10 GB+  │        2 GB        │
+    └──────────┴────────────────────┘
 ----------------------------------------------------------------------------------------------------------------------*/
 
 /*----------------------------------------------------------------------------------------------------------------------
-                                                
+    Çekirdeğin kullandığı takas alanlarına kurulumdan sonra da eklemeler yapılabilmektedir. Yani örneğin biz yeni bir 
+    dosya yaratıp o dosyanın da takas alanı olarak kullanılması sağlayabiliriz. Bu işlemler sırasıyla şu adımlardan 
+    geçilerek yapılmaktadır:Çalışan
+
+    1) Takas dosyası içi sıfırlarla doldurularak yaratılır. Bunun için "dd" komutunu kullanabilirsiniz. Yaratım herhangi 
+    bir dizinde yapılabilir. Ancak tavsiye edilen dosyanın kök dizinde yaratılmasıdır:
+
+    $ sudo dd if=/dev/zero of=/myswapfile bs=1M count=512
+    512+0 kayıt girdi
+    512+0 kayıt çıktı
+    536870912 bayt (537 MB, 512 MiB) kopyalandı, 2,09769 s, 256 MB/s
+
+    $ ls -l /myswapfile
+    -rw-r--r-- 1 root root 536870912 Ara  6 12:37 /myswapfile
+    
+    2) Yaratılan dosyanın erişim hakları kısıtlanmalıdır. "dd" kamutu defautl durumda herkese okuma hakkı vermektedir. 
+    Biz güvenlik amacıyla okuma haklarını dosyadan kaldırmalıyız:
+
+    $ sudo chmod 600 /myswapfile 
+    ~$ ls -l /myswapfile
+    -rw------- 1 root root 536870912 Ara  6 12:37 /myswapfile
+
+    3) Takas dosyalarının başında bir başlık kısmı (header) bulunmaktadır. Bu başlık kısmı "mkswap" isimli komutla 
+    yaratılmaktadır:
+
+    $ sudo mkswap /myswapfile 
+    swapspace sürüm 1 kuruluyor, boyut = 512 MiB (536866816 bayt)
+    bir etiket yok, UUID=6a42ea47-1ec7-4eab-b9e5-f5913f64a9f4
+
+    4) Oluşturulan takas dosyasının .ekirdek tarafından kullanımını sağlamak için "swapon" komutu kullanılmaktadır:
+
+    $ sudo swapon /myswapfile
+    
+    Artık takas dosyası çekirdek tarafından kullanılabilir hale gelmiştir. Şöyle kontrol edebiliriz:
+
+    $ cat /proc/swaps
+    Filename				Type		Size		Used		Priority
+    /swapfile               file		3991548		0		-2
+    /myswapfile             file		524284		0		-3
+
+    "swapon" komutunda "-p" ya da "--priority" seçeneği ile takas dosyasına bir öncelik derecesi verilebilmektedir. 
+    Yukarıda gördüğünüz gibi eğer öncelik verilmezse en düşük öncelikten bir numara daha düşük bir öncelik verilmektedir. 
+
+    5) Sistem reboot edildiğinde "swapon" komutunu yeniden uygulamak gerekir. eğer bu işlem otomatikleştirilmes isteniyorsa
+    "/etc/fstab" dosyasına aşağıdaki gibi bir giriş eklenmelidir:
+
+    /myswapfile none  swap  defaults,pri=10  0  0
+
+    Artık sistemi reboot ettiğimizde "swapon" işlemi "init" prosesi tarafından "fstab" dosyasının okunduğu aşamada 
+    yapılacaktır. 
+
+    6) Bu işlemleri geri alabilirsiniz. Yani örneğin "/etc/fstab" dosyasındna girişi silebilirsiniz. Takas dosyasını 
+    kök dizinden silmeden önce "swapoff" komutuyla çekirdeğin artık dosyayı kullanmamasını sağlayabilrisniz:
+
+    $ sudo swapoff /myswapfile 
+
+    Artık takas dosyası "/proc/swaps" dosyasında görünmeyecektir:
+
+    $ cat /proc/swaps
+    Filename				Type		Size		Used		Priority
+    /swapfile               file		3991548		0		-2
+
+    Kullanımda olan bir takas dosyasına "swapoff" komutu uygulanabilir. Bu durumda eğer mümkünse kaldırılmak istenen takas 
+    dosyasındaki sayfalar fiziksel RAM'e çekilir. Eğer münkün değilse "swapoff" komutu başarısız olur. 
+
+    Tabii en sonunda dosyayı silebiliriz:
+
+    $ sudo rm /myswapfile 
 ----------------------------------------------------------------------------------------------------------------------*/
 
 /*----------------------------------------------------------------------------------------------------------------------
-                                                
+    Bir disk bölümünü de benzer biçimde takas alanı olarak kullanabiliriz. Bunun için önce "fdisk" programı ile bir 
+    disk bölümü oluşturmamız gerekir. Tabii disk bölümünü (parititon) oluşturabilmemiz için diskte yeterli bölümlenmemiş 
+    disk alanın bulunuyor olması gerekir. Eğer diskinizde yeni disk bölümü için yeterli disk alanı yoksa mevcut disk 
+    bölümünü küçültmeyi deneyebilirsiniz. Linux için takas disk bölümü oluştururken disk bölüm ID'sini desimal 82 (Linux 
+    Swap Paritition) olarak ayarlamalısınız. Bundan yapılacak işlemler artık dosyada yaptığımızın aynısıdır. Yalnızca 
+    dosyanın yol ifadesi artık "/dev/sdN" gibi blok aygıt dosyasının yol ifadesi olacaktır. Ancak kalıcılığın sağlanması 
+    için "/etc/fstab" dosyasındaki girişim şöyle oluşturulması gerekir. 
+
+    UUID=<uuid-buraya>  none  swap  defaults,pri=10  0  0
+
+    Buraya yazacağınız uuid'nin değerini şöyle elde edebilirsiniz:
+
+    $ blkid -s UUID -o value /dev/sdb3
+
+    Aslında "fstab" dosyasına aygıt dosyasının ismi de yazılabilmektedir:
+
+    /dev/sdb3  none  swap  defaults  0  0
+
+    Ancak aygıt dosyalarının isimleri belli koşullarda değişebildiği için UUID değerinin yazılamsını tavsiye etmekteyiz. 
 ----------------------------------------------------------------------------------------------------------------------*/
 
 /*----------------------------------------------------------------------------------------------------------------------
-                                                
+    Takas dosyalarının nasıl oluşturulup kullanıma sokulduğunu gördükten sonra şimdi asıl konumuz olan çekirdeğin takas 
+    dosyalarını nasıl kullandığı üzerinde duracağız. Linux çekirdeği aşağıdaki soruların yanıtlarını oluşturan kodları 
+    barındırmaktadır:
+
+    - Bir sayfa atılacağı zaman hangi takas alanına ve o alanın neresine yazılmaktadır?
+    - Sayfanın takas dosyasındaki konum bilgisi nerede saklanacak ki sayfa hatası oluştuğunda o sayfaya ulaşılabilsin?
+    - Birden fazla takas alanı varsa aralarında nasıl seçim yapılmaktadır?
+    - Sayfa atılma (swap-out) işleminin ortasındayken ya da birden fazla proses tarafından bir sayfa paylaşılırken 
+    tutarlılık nasıl sağlanmaktadır?
+    - Bir takas slotu ne zaman serbest bırakılmaktadır?
+----------------------------------------------------------------------------------------------------------------------*/
+
+/*----------------------------------------------------------------------------------------------------------------------
+    Takas işlemini tetikleyen iki temel olay vardır? 
+
+    1) Sayfa hatası (page fault) oluşması
+    2) Sayfa geri alımı (page reclaim)
+
+    Önce bu iki addeyi kabaca açıklayalım:
+
+    - Sayfalama mekanizmasınıda işlemci erişilmek istenen sanal sayfaya karşı sayfa tablosunda bir fiziksel sayfa karşılık 
+    getirilmemişse (yani PTE'nin "P" biti 0 ise) "sayfa hatası (page fault)" denilen exception'ı oluşturuyordu. Bu exception 
+    oluştuğundan işletim sisteminin kodu devreye girip erişilmek istenen sanal sayfanın geçerli olup olmadığına prosesin 
+    bellek betimleyicisini (yani mm_struct nesnesini) karar vermektedir. Eğer erişilmek istenen sanal sayfa prosesin 
+    sanal bellek alanı içerisinde tahsis edilmiş ise öekirdek bu durumda bu sayfanın diskteki kaynağını bulmaya çalışmaktadır. 
+    Eğer sayfaya ilişkin VMA bir dosya tabanlı ise (yani mmap mekanizması ile dosya eşliğinde VMA oluşturulmuşsa) ilgili 
+    sayfa ilişkili olduğu dosyadan alınarak fiziksel belleğe yüklenmektedir. Ancak VMA anonim bir biçimde oluşturulmuşsa 
+    (örneğin mmap mekanizmasında MAP_ANOYMOUS bayrağı kullanıalarak) bu durumda çekirdek sayfayı takas alanından elde 
+    etmeye çalışacaktır. Bu akışın tam sırasını izleyen paragraflarda vereceğiz. 
+
+    - Sayfa geri alımı sırasında anımsanacağı gibi fiziksel bellekte yer açmak için sayfalar diske geri yazılmaktadır. 
+    Bu durumda sayfa fizilsel bellekten atılırken yine ona ilişkin VMA nesnesi elde edilir. Eğer sayfa dosya tabanlı 
+    olarak haritalanmışsa ve sayfa kirli değilse (yani sayfaya yazma yapılmadıysa)sayfa diske geri yazılmaz (çünkü 
+    nasıl olsa talep edildiğinde örneğin çalıştırılabilir dosyadan geri alınabilecektir). Eğer sayfa dosya tabamlıysa 
+    ve kirlenmişse (yani sayfaya yazma yapılmışsa) bu durumda copy-on-write mekanizması gereği sayfa artık dosyay geri 
+    yazılamaz (öyle olsaydı çalıştırılabilir dosya bozulurdu). Bu durumda mecuren bu sayfa takas alanına yazılacaktır. 
+    Tabii fiziksel bellekten atılmak istenen sayfa anonim bir sayfa da olabilir (yani mmap mekanizmasıyla MAP_ANOYMOUS 
+    bayrağıyla haritakanmış bir VMA'ya ilişkin sayfayı kastediyoruz), bu durumda syafa yine mecburen takas dosyasına 
+    yazılacaktır. 
+----------------------------------------------------------------------------------------------------------------------*/
+
+/*----------------------------------------------------------------------------------------------------------------------
+                                    123. Ders 12/12/2026 - Cumartesi                                          
+----------------------------------------------------------------------------------------------------------------------*/
+
+/*----------------------------------------------------------------------------------------------------------------------
+    Bir sayfa hatası oluştuğunda temel olarak şu işlemler gerçekleşmektedir:
+    
+    1) Fiziksel bellekte olmayan bir sayfaya erişilmek istendiğinde CPU sayfa hatası oluşturur.
+
+    2) Sayfa hatası oluştuğunda çekirdek erişilmek istenen sanal adres alanının bir VMA içerisinde olup olmadığında 
+    bakar ve erişimin geçerli olup olmadığını sınar.
+
+    3) Erişim geçerliyse çekirdek erişilmek istenen sayfayı takas alanı içerisinden elde eder. 
+
+    4) Takas alanından elde edilen sayfayı fiziksel belleğe yükleyip sayfa tablosu girişini (PTE) düzeltir ve 
+    çalışma sayfa hatasına yol açan makşne komutuyla devam eder. 
+        
+    Bir syafa haatası (page fault) oluştuğunda çekirdek tarafındaki tipik özet akış şöyledir:
+
+    ┌──────────────────────────────────┐
+    │          #PF exception           │
+    │    Intel CR2 = hatalı adres      │
+    └────────────────┬─────────────────┘
+                     │
+                     ▼
+    ┌──────────────────────────────────┐      ┌───────────────────┐
+    │       do_user_addr_fault()       │─────►│      SIGSEGV      │
+    │  VMA aranır, haklar denetlenir   │      │  Geçersiz erişim  │
+    └────────────────┬─────────────────┘      └───────────────────┘
+                     │
+                     ▼
+    ┌──────────────────────────────────┐
+    │        handle_mm_fault()         │
+    │      PGD → P4D → PUD → PMD       │
+    └────────────────┬─────────────────┘
+                     │
+                     ▼
+    ┌──────────────────────────────────┐
+    │        handle_pte_fault()        │
+    │       PTE durumuna bakılır       │
+    └────────────────┬─────────────────┘
+                     │
+                     │     ┌──────────────────────────────┐
+                     ├────►│     do_anonymous_page()      │
+                     │     │     PTE boş, anonim VMA      │
+                     │     └──────────────────────────────┘
+                     │     ┌──────────────────────────────┐
+                     ├────►│          do_fault()          │
+                     │     │  PTE boş, dosya tabanlı VMA  │
+                     │     └──────────────────────────────┘
+                     │     ┌──────────────────────────────┐
+                     ├────►│         do_wp_page()         │
+                     │     │ Present, yazma ihlali (COW)  │
+                     │     └──────────────────────────────┘
+                     │     ┌──────────────────────────────┐
+                     └────►│        do_swap_page()        │
+                           │  Present 0, swap girişi var  │
+                           └──────────────────────────────┘
+
+    Erişilen adres geçerliyse onun takas alanından elde edilmesi süreci de özet biçimde şöyle yapılmaktadır:
+
+                ┌──────────────────────────────────┐
+                │       Swap girişi çözülür        │
+                │        pte_to_swp_entry()        │
+                └────────────────┬─────────────────┘
+                                 │
+                                 ▼
+                ┌──────────────────────────────────┐
+                │       Swap cache'e bakılır       │
+                │         Sayfa orada mı?          │
+                └────────────────┬─────────────────┘
+                                 │
+                ┌────────────────┴────────────────┐
+                │                                 │
+                ▼                                 ▼
+    ┌────────────────────────────┐    ┌────────────────────────────┐
+    │   Swap cache'te bulundu    │    │    Folio tahsis + okuma    │
+    │  Disk okuması yok (minor)  │    │ zswap ya da aygıt (major)  │
+    └─────────────┬──────────────┘    └─────────────┬──────────────┘
+                 │                                 │
+                 └────────────────┬────────────────┘
+                                 │
+                                 ▼
+                ┌──────────────────────────────────┐
+                │         Folio kilitlenir         │
+                │     G/Ç'nin bitmesi beklenir     │
+                └────────────────┬─────────────────┘
+                                 │
+                                 ▼
+                ┌──────────────────────────────────┐
+                │     PTE kilidi + pte_same()      │
+                │      PTE değişmediyse devam      │
+                └────────────────┬─────────────────┘
+                                 │
+                                 ▼
+                ┌──────────────────────────────────┐
+                │      PTE kurulur, rmap, LRU      │
+                │      set_pte_at(), sayaçlar      │
+                └────────────────┬─────────────────┘
+                                 │
+                                 ▼
+                ┌──────────────────────────────────┐
+                │           swap_free()            │
+                │      Slot sayacı düşürülür       │
+                └────────────────┬─────────────────┘
+                                 │
+                                 ▼
+                ┌──────────────────────────────────┐
+                │    Komut yeniden çalıştırılır    │
+                │         Fault'tan dönüş          │
+                └──────────────────────────────────┘
+----------------------------------------------------------------------------------------------------------------------*/
+
+/*----------------------------------------------------------------------------------------------------------------------
+    Şimdi sayfa hatası oluştuğunda güncel çekirdeklerde yapılan işlemlerin biraz da ayrıntılarına girelim. Sayfa hatası 
+    oluştuğunda çekirdekte çalışan kod işlemci ailesine bağlı olarak farklılaşmaktadır. Aşağıdaki tabloda güncel 
+    çekirdeklerde kesmenin girişinin temel mimarilerdeki yerlerini veriyoruz:
+
+    ┌────────┬───────────────────────────────┬────────────────────────────────────────┐
+    │  Arch  │             Dosya             │             Giriş noktası              │
+    ├────────┼───────────────────────────────┼────────────────────────────────────────┤
+    │ x86_64 │ arch/x86/mm/fault.c           │ exc_page_fault() → handle_page_fault() │
+    │        │                               │ → do_user_addr_fault()                 │
+    │        │                               │ / do_kern_addr_fault()                 │
+    │ arm64  │ arch/arm64/mm/fault.c         │ do_mem_abort() → fault_info[]          │
+    │        │                               │ → do_translation_fault()               │
+    │        │                               │ / do_page_fault()                      │
+    │ arm32  │ arch/arm/mm/fault.c           │ do_DataAbort() / do_PrefetchAbort()    │
+    │        │ arch/arm/mm/fsr-2level.c      │ → fsr_info[] → do_page_fault()         │
+    │        │                               │ / do_translation_fault()               │
+    └────────┴───────────────────────────────┴────────────────────────────────────────┘
+
+    Örneğin Intel x86_64 için sayfa hatası oluştuğunda çağrılan fonksiyon "arch/x86/mm/fault.c" dosyasındaki exc_page_fault 
+    isimli fonksiyondur. Bu fonksiyon şöyle yazılmıştır:
+
+    DEFINE_IDTENTRY_RAW_ERRORCODE(exc_page_fault)
+    {
+        irqentry_state_t state;
+        unsigned long address;
+
+        address = cpu_feature_enabled(X86_FEATURE_FRED) ? fred_event_data(regs) : read_cr2();
+
+        /*
+        * KVM uses #PF vector to deliver 'page not present' events to guests
+        * (asynchronous page fault mechanism). The event happens when a
+        * userspace task is trying to access some valid (from guest's point of
+        * view) memory which is not currently mapped by the host (e.g. the
+        * memory is swapped out). Note, the corresponding "page ready" event
+        * which is injected when the memory becomes available, is delivered via
+        * an interrupt mechanism and not a #PF exception
+        * (see arch/x86/kernel/kvm.c: sysvec_kvm_asyncpf_interrupt()).
+        *
+        * We are relying on the interrupted context being sane (valid RSP,
+        * relevant locks not held, etc.), which is fine as long as the
+        * interrupted context had IF=1.  We are also relying on the KVM
+        * async pf type field and CR2 being read consistently instead of
+        * getting values from real and async page faults mixed up.
+        *
+        * Fingers crossed.
+        *
+        * The async #PF handling code takes care of idtentry handling
+        * itself.
+        */
+        if (kvm_handle_async_pf(regs, (u32)address))
+            return;
+
+        /*
+        * Entry handling for valid #PF from kernel mode is slightly
+        * different: RCU is already watching and ct_irq_enter() must not
+        * be invoked because a kernel fault on a user space address might
+        * sleep.
+        *
+        * In case the fault hit a RCU idle region the conditional entry
+        * code reenabled RCU to avoid subsequent wreckage which helps
+        * debuggability.
+        */
+        state = irqentry_enter(regs);
+
+        instrumentation_begin();
+        handle_page_fault(regs, error_code, address);
+        instrumentation_end();
+
+        irqentry_exit(regs, state);
+    }
+
+    Burada asıl ele alım işlemleri handle_page_fault fonksiyonu tarafından yapılmaktadır. Bu fonksiyon da aynı dosyada 
+    şöyle tanımlanmıştır:
+
+    static __always_inline void
+    handle_page_fault(struct pt_regs *regs, unsigned long error_code,
+                    unsigned long address)
+    {
+        trace_page_fault_entries(regs, error_code, address);
+
+        if (unlikely(kmmio_fault(regs, address)))
+            return;
+
+        /* Was the fault on kernel-controlled part of the address space? */
+        if (unlikely(fault_in_kernel_space(address))) {
+            do_kern_addr_fault(regs, error_code, address);
+        } else {
+            do_user_addr_fault(regs, error_code, address);
+        }
+        /*
+        * page fault handling might have reenabled interrupts,
+        * make sure to disable them again.
+        */
+        local_irq_disable();
+    }
+
+    Burada önemli işlemler do_kern_addr_fault ya da do_user_addr_fault çağrısında yapılmaktadır. do_user_addr_fault
+    hataya yol açan akışın kullanıcı alanındaki bir prosesten kaynaklanması durumunda çağrılmaktadır. İşte  erişilmek 
+    istenen adresin geçerli olup olmadığı (yani buna ilişkin bir VMA'nın prosesin adres alanında bulunup bulunmadığı)
+    sınaması ve duruma göre takas dosyasına başvurulması bu fonksiyon akışında yapılmaktadır. 
+    
+    Aşağıda x86_64 mimarisindeki çağrı zincirinin üst bölümünün akışını veriyoruz:
+
+    exc_page_fault(regs, error_code)
+    │  address = read_cr2()
+    ├─ kvm_handle_async_pf()                 … KVM guest async PF
+    ├─ irqentry_enter()
+    ├─ handle_page_fault()
+    │   ├─ kmmio_fault()                     … mmiotrace
+    │   ├─ fault_in_kernel_space(address)
+    │   │   └─ do_kern_addr_fault()          … spurious_kernel_fault / page_fault_oops
+    │   ├─ do_user_addr_fault()
+    │   │   ├─ kprobe_page_fault(), SMAP / RSVD kontrolü → page_fault_oops()
+    │   │   ├─ local_irq_enable()            (regs->flags & X86_EFLAGS_IF)
+    │   │   ├─ flags = FAULT_FLAG_DEFAULT | USER | WRITE | INSTRUCTION  (error_code'dan)
+    │   │   │
+    │   │   ├─ [1. deneme: per-VMA lock]     (yalnız FAULT_FLAG_USER)
+    │   │   │   ├─ lock_vma_under_rcu()
+    │   │   │   ├─ access_error()
+    │   │   │   ├─ handle_mm_fault(…, flags | FAULT_FLAG_VMA_LOCK)   ──► (B)
+    │   │   │   └─ VM_FAULT_RETRY değilse → done
+    │   │   │
+    │   │   ├─ [2. deneme: mmap_lock]
+    │   │   │   retry:
+    │   │   │   ├─ lock_mm_and_find_vma()    (stack expansion dahil)
+    │   │   │   ├─ access_error() → bad_area_access_error()
+    │   │   │   ├─ handle_mm_fault(…, flags)                          ──► (B)
+    │   │   │   ├─ fault_signal_pending()
+    │   │   │   ├─ VM_FAULT_COMPLETED → return  (kilit zaten bırakılmış)
+    │   │   │   ├─ VM_FAULT_RETRY → flags |= FAULT_FLAG_TRIED; goto retry
+    │   │   │   └─ mmap_read_unlock()
+    │   │   │
+    │   │   └─ done: VM_FAULT_ERROR → mm_fault_error()
+    │   │             ├─ OOM            → pagefault_out_of_memory()
+    │   │             ├─ SIGBUS/HWPOISON→ do_sigbus()
+    │   │             └─ SIGSEGV        → bad_area_nosemaphore()
+    │   └─ local_irq_disable()
+    └─ irqentry_exit()
+
+    do_user_addr_fault fonksiyonunda önce erişilmek istenen adrese ilişkin bir VMA olup olmadığına bakılmaktadır. Eğer
+    erişilmek istenen adrese ilişkin bir VMA yoksa SIGSEGV sinyali oluşturulmaktadır. Bundan sonra do_user_addr_fault 
+    fonksiyonu handle_mm_fault fonksiyonunu çağırmakta ve geri kalan işlemler bu fonksiyon akışında yapılmaktadır. 
+    Bu fonksiyonun akışı da şöyledir:
+
+    handle_mm_fault(vma, address, flags, regs)
+    ├─ sanitize_fault_flags()
+    ├─ arch_vma_access_permitted()           (x86: PKEY)
+    ├─ lru_gen_enter_fault(), mem_cgroup_enter_user_fault()
+    ├─ is_vm_hugetlb_page() → hugetlb_fault()            …
+    └─ __handle_mm_fault()
+        ├─ pgd_offset() → p4d_alloc() → pud_alloc() → pmd_alloc()
+        ├─ PUD/PMD THP: create_huge_pmd(), wp_huge_pmd(),
+        │   do_huge_pmd_numa_page(), pmd_migration_entry_wait()  …
+        └─ handle_pte_fault(vmf)
+            ├─ pmd_none / pte_none → do_pte_missing()
+            │   ├─ anon → do_anonymous_page()    … tahsis ──► (F)
+            │   └─ file → do_fault() → vma->vm_ops->fault()
+            │            └─ shmem_fault() → shmem_swapin_folio()   … (*)
+            ├─ !pte_present(orig_pte) → do_swap_page(vmf)          ──► (C)
+            ├─ pte_protnone           → do_numa_page()             …
+            ├─ spin_lock(vmf->ptl); !pte_same → return (yarışı başkası çözmüş)
+            ├─ write && !pte_write    → do_wp_page()  (COW)        …
+            └─ pte_mkyoung/mkdirty → ptep_set_access_flags() → update_mmu_cache_range()
+
+    Akış handle_mm_fault noktasına geldiğinde artık erişilmek istenen adres için bir VMA vardır. Ancak erişilmek istenen
+    sayfa fiziksel bellekte değildir. Bu durumda o sayfanın takas alanından elde edilip fiziksel belleğe yüklenmesi 
+    gerekir. İşte güncel çekirdeklerde bu işlem handle_pte_fault fonksiyonu akışında yapılmaktadır. Bu akışta erişilmek 
+    istenen adresin takas dosyasından alınıp fiziksel belleğe yüklenmesi  !pte_present(orig_pte) → do_swap_page(vmf) 
+    akışında yapılmaktadır. Güncel çekirdeklerde do_swap_page akışı şöyledir:
+
+    do_swap_page(vmf)
+    ├─ pte_unmap_same()                      PTE değişmişse çık
+    ├─ entry = pte_to_swp_entry(vmf->orig_pte)
+    ├─ non_swap_entry(entry)                 (gerçek swap değil)
+    │   ├─ migration        → migration_entry_wait()          …
+    │   ├─ device_exclusive → remove_device_exclusive_entry() …
+    │   ├─ device_private   → pgmap->ops->migrate_to_ram()    …
+    │   ├─ hwpoison         → VM_FAULT_HWPOISON
+    │   ├─ pte_marker       → handle_pte_marker()  (uffd-wp, guard region)
+    │   └─ diğer            → print_bad_pte(); VM_FAULT_SIGBUS
+    ├─ si = get_swap_device(entry)           swapoff'a karşı pin
+    ├─ folio = swap_cache_get_folio()        hit → minor fault
+    ├─ folio == NULL                         → major fault
+    │   ├─ SWP_SYNCHRONOUS_IO && swap_count == 1     (zram, pmem: cache bypass)
+    │   │   ├─ alloc_swap_folio()            (mTHP swap-in olabilir)   ──► (F)
+    │   │   ├─ swapcache_prepare()           SWAP_HAS_CACHE ile rezerve
+    │   │   ├─ mem_cgroup_swapin_charge_folio()
+    │   │   ├─ workingset_refault(shadow)
+    │   │   ├─ folio_add_lru()
+    │   │   └─ swap_read_folio(folio, NULL)  senkron          ──► (E)
+    │   ├─ aksi halde
+    │   │   └─ swapin_readahead(entry, GFP_HIGHUSER_MOVABLE, vmf) ──► (D)
+    │   ├─ hâlâ NULL ve PTE aynı → VM_FAULT_OOM
+    │   └─ ret = VM_FAULT_MAJOR; count_vm_event(PGMAJFAULT)
+    ├─ folio_lock_or_retry()                 I/O tamamlanmasını bekle
+    │   └─ kilitliyse: release_fault_lock() → folio_wait_locked_killable()
+    │                  → VM_FAULT_RETRY  (A'daki retry döngüsü)
+    ├─ ksm_might_need_to_copy()              …
+    ├─ folio_throttle_swaprate()
+    ├─ pte_offset_map_lock(); !pte_same → out_nomap
+    ├─ !folio_test_uptodate() → VM_FAULT_SIGBUS    (read I/O hatası)
+    ├─ exclusive tespiti (swapcount, PG_anon_exclusive)
+    ├─ arch_swap_restore()                   (x86: no-op, arm64: MTE tag)
+    ├─ swap_free_nr(entry, nr)               swap slot referansını bırak
+    ├─ should_try_to_free_swap() → folio_free_swap()
+    ├─ add_mm_counter(MM_ANONPAGES, +nr), (MM_SWAPENTS, -nr)
+    ├─ pte = mk_pte(); write && exclusive → maybe_mkwrite(pte_mkdirty())
+    ├─ folio_add_new_anon_rmap() / folio_add_anon_rmap_ptes()
+    ├─ set_ptes(); arch_do_swap_page_nr()
+    ├─ folio_unlock(); (bypass yolunda swapcache_clear())
+    ├─ hâlâ FAULT_FLAG_WRITE (exclusive değil) → do_wp_page()  (COW)
+    ├─ update_mmu_cache_range(); pte_unmap_unlock()
+    └─ put_swap_device(si)
+ ----------------------------------------------------------------------------------------------------------------------*/
+
+/*----------------------------------------------------------------------------------------------------------------------
+                                            124. Ders 13/12/2026 - Pazar                                   
+----------------------------------------------------------------------------------------------------------------------*/
+
+/*----------------------------------------------------------------------------------------------------------------------
+    Şimdi çekirdeğin erişilen bir sayfanın eğer o sayfa geçerli bir VMA içerisindeyse onu kaynağından nasıl bulup bulup 
+    fiziksel belleğe yüklediğini ele alalım. 
+----------------------------------------------------------------------------------------------------------------------*/
+
+/*----------------------------------------------------------------------------------------------------------------------
+    mmap fonksiyonu ile tahsisatın dosya tabanlı yapılabildiğini anımsayınız. Erişilmek istenen adrese ilişkin sayfa o 
+    anda fiziksel bellekte yoksa hemen takas alanına başvurulmamaktadır. Çünkü ilgili VMA dosya tabanlı haritalanmış olabilir. 
+    Bu durumda erişilmek istenen sayfa takas alanı içerisinde değil bir dosyanın içerisindedir. (Anımsanacağı gibi dosya 
+    tabanlı haritalama işleminde dosyanın ilgili kısmı aslında dosyaya ilişkin inode nesnesinin sayfa önbelleğide tutulmaktadır. 
+    Yani eğer dosya tabanlı haritalamada haritalanan kısım fiziksel bellekte ise aslında o fiziksel bellek sayfa önbelleğidir.) 
+    Bellek baskısı altında sayfa önbelleğinden ve dolayısıyla prosesin sayfa tablosundan o fiziksel sayfa atılırsa 
+    onun fiziksel belleğe yüklenmesi yine dosya yoluyla yapılabilmektedir. Yani çekirdek sayfa hatası oluştuğunda dosya 
+    tabanlı haritalama yapıldıysa ve belli koşullar da sağlanıyorsa ilgili sayfayı dosyadan elde edebilmektedir. Ancak 
+    haritalama anonim bir biçimde (MAP_ANONYMOUS bayrağı ile) yapıldıysa ya da özel haritalama (MAP_PRIVATE bayrağı ile) ile 
+    copy-on-write biçminde yapıldıysa ilgili sayfa artık dosyadan elde edilemeyecektir işte bu noktada sayfa takas alanından 
+    elde edilecektir. İzleyen paragraflarda da göreceğimiz gibi aslında sayfa takas alanına aktarılıyorsa sayfanın aranacağı 
+    takas alanı zaten sayfa geri alımı yapılıken sayfa tablosu girişine (PTE) kaydedilmektedir. Bu süreci iki maddeyşe 
+    şöyle özetleyebiliriz:
+
+    1) Sayfa hatası oluştuğunda çekirdek önce sayfa tablosu girişine (PTE) bakmaktadır. Eğer sayfa tablosu girişinin 
+    P biti 0 fakat diğer bitleri doluysa izleyen pararaflarda açıklayacağımız gibi sayfa takas dosyası içerisindedir 
+    ve sayfa tablosu girişinin P biti dışındaki bitleri onun takas dosyasındaki yerini belirtmektedir. 
+
+    2) Sayfa hatası oluştuğunda sayfa tablosu girişi (PTE) P biti dahil tamamen sıfırsa bu durumda tahsisat mmap 
+    fonksiyonuyla yapılmıştır, ancak henüz fiziksel bellekte sayfa tahsis edilmemiştir. Bunun çeşitli nedenleri 
+    olabilir. Örneğin mmap fonksiyonuyla tahsisat yapılırken anonim tahsisat yapılmış olabilir, ancak henüz fiziksel 
+    sayfa tahsis edilmemiş olabilir. Ya da mmap fonksiyonuyla dosya tabanlı tahsisat yapılmış olabilir fakat fiziksel 
+    sayfa henüz tahsis edilmemiş olabilir. İşte bu durumda çekirdek bir fiziksel sayfa tahsis etmektedir, bu fiziksel 
+    sayfanın içeriği de duruma göre değişik kaynaklardan elde edilebilir. Örneğin içerik bir dosyadaysa dosyanın 
+    neresi olduğu zaten VMA nesnesinin içerisinde bulunmaktadır. 
+
+    Aşağıdaki tabloda sayfa hatası oluştuğunda çeşitli durumlar, bu durumlardaki sayfa tablosu girişinin ne 
+    olduğu ve çekirdeğin davranışı tek tek listelenmiştir:
+
+    ┌──────────────────────┬──────────────────────────┬──────────────────────────────────────────┐
+    │    PTE'nin Durumu    │          Durum           │            Çekirdeğin Yaptığı            │
+    ├──────────────────────┼──────────────────────────┼──────────────────────────────────────────┤
+    │ pte_none() true      │ Dosya tabanlı VMA,       │ Sayfanın dosyadaki karşılığını bulur.    │
+    │ (PTE tablosu da hiç  │ sayfaya ilk erişim,      │ Sayfa zaten sayfa önbelleğindeyse        │
+    │ olmayabilir)         │ henüz eşleme yok         │ yalnızca sayfa tablosu girişini          │
+    │                      │                          │ oluşturur; yoksa sayfayı (ve çoğu        │
+    │                      │                          │ zaman komşularını) dosyadan okuyup       │
+    │                      │                          │ girişi oluşturur.                        │
+    ├──────────────────────┼──────────────────────────┼──────────────────────────────────────────┤
+    │ pte_none() true      │ Dosya tabanlı, daha      │ Sayfanın hâlâ sayfa önbelleğinde olup    │
+    │ (try_to_unmap PTE'yi │ önce eşlenmiş, sonra     │ olmadığına bakar. Varsa girişi yeniden   │
+    │ temizler, swap entry │ reclaim ile unmap        │ oluşturur; yoksa sayfayı dosyadan        │
+    │ bırakmaz)            │ edilmiş                  │ yeniden okur. Sayfa kirliyse daha önce   │
+    │                      │                          │ dosyaya yazılmış olduğundan takas        │
+    │                      │                          │ alanına hiç başvurulmaz.                 │
+    ├──────────────────────┼──────────────────────────┼──────────────────────────────────────────┤
+    │ pte_present() true,  │ Dosya tabanlı,           │ Sayfa zaten fiziksel bellektedir, okuma  │
+    │ read-only (dirty     │ MAP_SHARED, eşli         │ yapılmaz. Dosya sistemine sayfanın       │
+    │ tracking için RO)    │ sayfaya ilk yazma        │ kirleneceğini bildirir, ardından girişi  │
+    │                      │                          │ yazılabilir ve kirli olarak işaretler.   │
+    ├──────────────────────┼──────────────────────────┼──────────────────────────────────────────┤
+    │ pte_none() true      │ Dosya tabanlı,           │ Sayfanın dosyadaki içeriğini alır ve     │
+    │ ya da                │ MAP_PRIVATE, yazma       │ prosese özel yeni bir kopya oluşturur;   │
+    │ pte_present() true,  │                          │ yazma bu kopyaya yapılır. Bu kopya       │
+    │ read-only            │                          │ artık dosyaya değil, gerekirse takas     │
+    │                      │                          │ alanına yazılacak anonim bir sayfadır.   │
+    ├──────────────────────┼──────────────────────────┼──────────────────────────────────────────┤
+    │ pte_none() true      │ Takas tabanlı (anon),    │ Ne dosyaya ne takas alanına başvurur.    │
+    │                      │ henüz takasta yer        │ Okumada paylaşılan sıfır sayfasını       │
+    │                      │ ayrılmamış (sayfaya      │ salt okunur olarak eşler; yazmada        │
+    │                      │ hiç dokunulmamış)        │ sıfırlanmış yeni bir sayfa ayırır.       │
+    │                      │                          │ Takasta yer ancak bellek sıkışıp sayfa   │
+    │                      │                          │ dışarı atılacağı zaman ayrılır.          │
+    ├──────────────────────┼──────────────────────────┼──────────────────────────────────────────┤
+    │ pte_present() true,  │ Takas tabanlı, önce      │ Paylaşılan sıfır sayfası                 │
+    │ read-only, special,  │ okunmuş (ZERO_PAGE),     │ değiştirilemeyeceğinden prosese ilişkin  │
+    │ zero pfn             │ şimdi yazılıyor          │ sıfırlanmış yeni bir sayfa ayırır ve     │
+    │                      │                          │ yazılabilir olarak eşler.                │
+    ├──────────────────────┼──────────────────────────┼──────────────────────────────────────────┤
+    │ pte_none() false,    │ Takas tabanlı, sayfa     │ Girişteki bilgiden sayfanın takas        │
+    │ pte_present() false; │ swap-out edilmiş         │ alanındaki yerini bulur. Sayfa hâlâ      │
+    │ swap entry           │                          │ swap cache'te ise disk erişimi olmadan   │
+    │ (type + offset)      │                          │ geri eşler; değilse sayfayı (ve çoğu     │
+    │                      │                          │ zaman komşularını) takas alanından okur, │
+    │                      │                          │ girişi geçerli hale getirir ve takas     │
+    │                      │                          │ alanındaki yerin kullanımını azaltır.    │
+    ├──────────────────────┼──────────────────────────┼──────────────────────────────────────────┤
+    │ pte_none() true;     │ shmem/tmpfs (dosya       │ Dosya tabanlı göründüğü halde sayfanın   │
+    │ swap entry, shmem    │ tabanlı görünür ama      │ takas alanına yazıldığını shmem'in kendi │
+    │ xarray'inde durur    │ swap-backed),            │ kayıtlarından anlar ve sayfayı dosyadan  │
+    │                      │ swap-out edilmiş         │ değil takas alanından geri okur.         │
+    ├──────────────────────┼──────────────────────────┼──────────────────────────────────────────┤
+    │ pte_present() false; │ Sayfa migration          │ Sayfa başka bir fiziksel yere            │
+    │ migration entry      │ sürecinde                │ taşınmaktadır. Taşıma bitene kadar       │
+    │                      │                          │ bekler, sonra erişimi yeniden dener.     │
+    ├──────────────────────┼──────────────────────────┼──────────────────────────────────────────┤
+    │ pte_present() true,  │ NUMA balancing           │ Erişim iznini geri verir; sayfaya başka  │
+    │ P biti 0, PROT_NONE  │ işaretli sayfa           │ bir NUMA düğümünden sık erişiliyorsa     │
+    │ (pte_protnone)       │                          │ sayfayı o düğümün belleğine taşır.       │
+    ├──────────────────────┼──────────────────────────┼──────────────────────────────────────────┤
+    │ pte_present() true,  │ PTE geçerli; fault bir   │ Girişte eksik bir şey yoktur. Yarışta    │
+    │ izin uygun           │ yarıştan, eski bir TLB   │ girişi diğer iş parçacığı zaten          │
+    │                      │ kaydından ya da          │ kurmuştur, yalnızca geri dönülür. Eski   │
+    │                      │ yazılımla tutulan A/D    │ TLB kaydı söz konusuysa kayıt            │
+    │                      │ bitlerinden kaynaklanır  │ temizlenir. A/D bitleri yazılımla        │
+    │                      │                          │ izlenen mimarilerde erişildi/kirli       │
+    │                      │                          │ bitleri güncellenip donanım girişi       │
+    │                      │                          │ buna göre düzeltilir. Disk erişimi       │
+    │                      │                          │ olmaz.                                   │
+    ├──────────────────────┼──────────────────────────┼──────────────────────────────────────────┤
+    │ pte_present() false; │ Bellek hatalı (hwpoison) │ Sayfanın bulunduğu fiziksel bellek       │
+    │ hwpoison entry       │                          │ bozuk olarak işaretlenmiştir. Sürece     │
+    │                      │                          │ SIGBUS sinyali gönderilir.               │
+    ├──────────────────────┼──────────────────────────┼──────────────────────────────────────────┤
+    │ İlgisiz (PTE'ye hiç  │ Adres VMA dışında ya     │ Sayfa tablosuna hiç bakılmaz. Kullanıcı  │
+    │ bakılmaz)            │ da VMA izni uymuyor      │ modunda sürece SIGSEGV gönderilir;       │
+    │                      │                          │ çekirdek modunda istisna tablosunda      │
+    │                      │                          │ bir düzeltme yoksa oops oluşur.          │
+    └──────────────────────┴──────────────────────────┴──────────────────────────────────────────┘
+
+    Bir bir senaryo eşliğinde bir örnek verelim. Varsayalım ki malloc fonksiyonu ile büyük bir alan tahsis ettik. 
+    malloc fonksiyonunun büyük alanları doğrudan mmap fonksiyonu ile MAP_PRIVATE | MAP_ANONYMOUS bayrağını kullnarak 
+    tahsis ettiğini belirtmiştik. Bu tahsisat anaonim biçimde yani bir dosyaya referans edilmeden yapılmaktadır. Bu 
+    tahsisat sonucunda mmap fonksiyonu tahsis edilen alan için bir VMA oluşturur ancak takas alanında ya da sayfa 
+    tablosunda herhangi bir işlem yapmaz. Yani tahsisata ilişkin sayfa tablosu girişleri 0'larla doludur (dolayısıyla 
+    P biti de 0'dır). Şimdi tahsis edilen alana erişildiğini varsayalım. Bu erişimde syfa hatası (page fault) oluşacaktır. 
+    Çekirdek bu durumda eğer eirşim okuma amaçlı yapıldıysa içeriği sıfırlarla dolu olan bir fiziksel sayfayı (zero-filled page)
+    sayfa tablosunda eşler. Bu içi sıfırlarla dolu olan sayfa toplamda bir tanedir ve read-only biçimde bu tür durumlarda 
+    eşleştirilmektedir. Dolayısıyla takas alından okuma amaçlı erişimde yine bir yer ayrılmayacaktır. Peki biz tahsis 
+    ettiğimiz bu alan ayazma yapmak istersek ne olacaktır? İşte bu durumda artık çekirdek fiziksel bellekte yeni bir 
+    sayfa tahsis edip yazmayı o sayfaya yapmaktadır. Eğer yazma okumadan önce yapılmışsa zaten içi sıfırlarla dolu 
+    sayfaya yönlendirme yapılmamıştır. eğer yazma okumdan sonra yapılmışsa içi sıfırlarla dolu sayfa read-only olduğu 
+    için copy-on-write mekanizması devreye girecektir. Her iki durumda da sayfaya yazma yapıldığında fiziksel bellekte 
+    sayfa için yer ayrılıp yazma o sayfaya yapılmaktadır. Ancak hala takas alanında bir yer ayrılmamıştır. Takas alanında
+    yerin ayrılması sayfa geri alımı sırasında yani bellek baskısı oluşup fiziksel sayfa bellekten atılacağı zaman yapılmaktadır. 
+    Sayfa geri alımı sırasında fiziksel sayfa takas alanına yazıldıktan sonra sayfa tablosundaki girişin P biti 0 yapılır 
+    ancak gerş kalan bitleri izleyen paragraflarda açıklayacağımız gibi takas alanındaki yeri gösterecek biçimde doldurulur. 
+    
+    Yukarıda ana hatlarıyla ifade ettiğimiz akışı güncel çekirdeklere ilişkin kodlarla aşağıdaki gibi bir tabloyla 
+    ayrıtntılandırabiliriz:
+
+    ┌──────────────────────────────┐
+    │ Page fault (exception)       │
+    │ handle_mm_fault()            │
+    │  → __handle_mm_fault()       │
+    │  → handle_pte_fault()        │
+    └──────────────┬───────────────┘
+                   ▼
+    ┌──────────────────────────────┐ evet  ┌──────────────────────────────┐
+    │ pte_none?                    ├──────►│ do_pte_missing()      => [A] │
+    │ (PTE boş, hiç girdi yok)     │       └──────────────────────────────┘
+    └──────────────┬───────────────┘
+                   │ hayır
+                   ▼
+    ┌──────────────────────────────┐ evet  ┌──────────────────────────────┐
+    │ !pte_present?                ├──────►│ do_swap_page()       =>  [B] │
+    │ (PTE'de swap/özel giriş var) │       └──────────────────────────────┘
+    └──────────────┬───────────────┘
+                   │ hayır (present)
+                   ▼
+    ┌──────────────────────────────┐
+    │ protnone → do_numa_page()    │
+    │ write+RO → do_wp_page() (COW)│
+    │ Sayfa zaten RAM'de:          │
+    │ ne dosya ne swap             │
+    └──────────────────────────────┘
+
+    [A] Akışı PTE boş: do_pte_missing()
+
+    ┌──────────────────────────────┐ evet  ┌───────────────────────────────┐
+    │ vma_is_anonymous(vma)?       ├──────►│ do_anonymous_page()           │
+    │ (vma->vm_ops == NULL)        │       │ read : ZERO_PAGE eşlenir      │
+    └──────────────┬───────────────┘       │ write: yeni sıfırlı anon page │
+                   │ hayır (file-backed)   │ => ZERO-FILL (dosya/swap yok) │
+                   ▼                       └───────────────────────────────┘
+    ┌──────────────────────────────┐ evet
+    │ vm_ops->fault == NULL?       ├──────► VM_FAULT_SIGBUS
+    └──────────────┬───────────────┘
+                   │ hayır → do_fault()
+                   ▼
+    ┌──────────────────────────────┐
+    │ !FAULT_FLAG_WRITE            │
+    │   → do_read_fault()          │
+    │ WRITE && !VM_SHARED          │
+    │   → do_cow_fault()           │
+    │ WRITE && VM_SHARED           │
+    │   → do_shared_fault()        │
+    └──────────────┬───────────────┘
+                   ▼
+    ┌──────────────────────────────┐
+    │ __do_fault()                 │
+    │  → vma->vm_ops->fault()      │
+    └──────────────┬───────────────┘
+                   ▼
+                  [C]
+
+     [B] Akışı PTE'de swap entry: do_swap_page() 
+
+    ┌──────────────────────────────┐ evet  ┌──────────────────────────────┐
+    │ non_swap_entry(entry)?       ├──────►│ migration  → wait + retry    │
+    └──────────────┬───────────────┘       │ device private/exclusive     │
+                   │ hayır (gerçek swap)   │ hwpoison   → SIGBUS          │
+                   ▼                       │ pte marker → uffd-wp, guard  │
+    ┌──────────────────────────────┐       └──────────────────────────────┘
+    │ swap cache'de var mı?        │
+    │ swap_cache_get_folio()       ├─evet─► minor fault, I/O yok
+    └──────────────┬───────────────┘
+                   │ hayır
+                   ▼
+    ┌──────────────────────────────┐
+    │ swapin_readahead() ya da     │
+    │ SWP_SYNCHRONOUS_IO (zram)    │
+    │ => SWAP'TAN (major fault)    │
+    └──────────────────────────────┘
+
+    [C] -> fault işleminin yapılması
+
+    ┌──────────────────────────────┐ shmem ┌──────────────────────────────┐
+    │ ->fault hangisi?             ├──────►│ shmem_fault()                │
+    └──────────────┬───────────────┘       │ → shmem_get_folio_gfp()      │
+                   │ filemap_fault()       │ mapping xarray'inde          │
+                   │ (ext4, xfs, ...)      │ swap entry (xa_is_value)     │
+                   ▼                       │ → shmem_swapin_folio()       │
+    ┌──────────────────────────────────┐   │ => SWAP'TAN                  │
+    │ sayfa önbelleğinde folio var mı? │   └──────────────────────────────┘
+    │ filemap_get_folio()              ├─evet─► minor fault, I/O yok
+    └──────────────┬───────────────────┘       (uptodate değilse read_folio)
+                   │ hayır (boş ya da shadow entry)
+                   ▼
+    ┌──────────────────────────────┐
+    │ page_cache_sync_ra()         │
+    │  → a_ops->read_folio()       │
+    │ => DOSYADAN (major fault)    │
+    └──────────────────────────────┘
+
+    Akış diyagramının anlaşılabilmesi için gerekli olan bilgileri izleyen paragraflarda vereceğiz.     
+    
+----------------------------------------------------------------------------------------------------------------------*/
+
+/*----------------------------------------------------------------------------------------------------------------------
+    Şimdi sayfa hatası oluştuğunda erişilmek istenen sayfanın zaten takas alanı içerisinde bulunduğunu varyalaım. Peki 
+    çekirdek eğer erişilmek istenen sayfa takas alanı içerisindeyse onun yerini nasıl tespit etmektedir? İşte çekirdek 
+    aslında adha aönce takas alanına yazılmış olan sayfaların takas alanındaki yerini sayfa tablosu girişinde tutmaktadır. 
+    Dolayısıyla çekirdek sayfa hatası oluştuğunda hataya yol açan sayfa tablosu girişi sıfırlarla dolu değilse takas 
+    alanındaki yeri sayfa tablosu girişinden elde etmektedir. Tabii aslında sayfa tablosu girişine bu bilgi yukarıda da 
+    belirttiğimiz gibi sayfa geri alımı sırasında sayfa takas alanına yazılırken oluşturulmaktadır. Yani özetle sayfa 
+    hatası oluştuğunda sayfa eğer takas alanındaysa sayfanın takas alanında nerede olduğu bilgisi bizzat sayfa tablosu 
+    girişinde zaten bulunmaktadır. Burada önemli şu noktalara yeniden dikkat ediniz:
+
+    - Çekirdek elde fiziksel sayfa olduğu sürece herhangi bir takas işlemi yapmamaktadır. Elde olan fiziksel sayfalar 
+    tahsis edilmektedir. Yani takas alanında yer sayfa fiziksel bellekten atılacağı zaman tahsşs edilmektedir. Bu 
+    tasarım işlevseldir. Çünkü baştan takas alanında yer ayrılması gereksiz bir işleme yol açabilmektedir. Aksi 
+    takdirde sayfa hiç fiziksel bellekten atılmasa boşuna takas alanında yer ayrılmış olurdu.
+    
+    - Fiziksel sayfaların sayısı azaldığında sayfa geri alımı kswapd çekirdek thread'leri tarafından (ya da doğrudan 
+    geri alım sırasında) yapılmakta ve sayfa geri alımı sırasında fiziksel sayfalar eğer gerekiyorsa takas alanlarına 
+    yazılmaktadır. Bu sırada takas alanına yazılmış olan sayfaların sayfa tablosu girişleri takas alanındaki yeri 
+    tutacak biçimde oluşturulmaktadır. Takas alanına yazma işlemi her zaman sayfa geri alımı sırasında yapılmaktadır. 
+    
+    - Sayfa hatası oluştuğunda çekirdek yeni bir fiziksel sayfa tahsis eder ancak fiziksel sayfanın içeriğinin nasıl 
+    oluşturulacağına bazı unsurlara bakarak karar verir. Örneğin sayfa tablosu girişi sıfırla dolu değilse çekirdek 
+    sayfanın içeriğini takas alanından elde etmektedir. Sayfa tablosu girişi sıfırlarla doluysa bu sayfa henüz dokunulmamış 
+    bir dosyaya ilişkin olabilir ya da anonim biçimde tahsis edilmiş bir alana ilişkin olabilir. Bu durumda çekirdek 
+    ilgili VMA nesnesine başvurarak bu bilgileri edinmekte ve gereğini yapmaktadır. 
+----------------------------------------------------------------------------------------------------------------------*/
+
+/*----------------------------------------------------------------------------------------------------------------------
+    Şimdi takas alanlarının çekirdek organizasyonu üzerinde duralım. Bir takas dosyası ya da takas disk bölümü (biz 
+    buna genel olarak "takas alanı (swap space)" diyeceğiz) slotlardan oluşmaktadır. Slot büyüklükleri 4K yani 4096 
+    byte'tır. Ancak 0 numaralı slot kullanılmamaktadır. Orada takas alanına ilişkin metadata bilgileri tutulmaktadır. 
+    Bu metadata bilgileri "mkswap" komutu tarafından oluşturulmaktadır. Takas alanını şöyle düşünebilirsiniz:
+
+        ┌────────────────────────┐
+    0   │   Slot (Swap Header)   │ 4096 byte ← Kullanılmaz, metadata bilgileri 
+        ├────────────────────────┤
+    1   │          Slot          │ 4096 byte
+        ├────────────────────────┤
+    2   │          Slot          │ 4096 byte
+        ├────────────────────────┤
+    3   │          Slot          │ 4096 byte
+        ├────────────────────────┤
+        │          ...           │ 4096 byte
+        ├────────────────────────┤
+    n-1 │          Slot          │ 4096 byte
+        └────────────────────────┘
+    
+    "mkswap" komutu tarafından 0'ıncı slota yerleştirilen metadata bilgileri şöyledir:
+
+    union swap_header {
+        struct {
+            char reserved[PAGE_SIZE - 10];
+            char magic[10];                 /* "SWAPSPACE2" */
+        } magic;
+        struct {
+            char         bootbits[1024];    /* disklabel vb. için boş bırakılır */
+            __u32        version;
+            __u32        last_page;
+            __u32        nr_badpages;
+            unsigned char sws_uuid[16];
+            unsigned char sws_volume[16];
+            __u32        padding[117];
+            __u32        badpages[1];
+        } info;
+    };
+
+    Bu birliğe "include/linux/swap.h" dosyası içerisinde tanımlanmıştır. Bu yapıya dikkat ediniz. Metadata alanının 
+    bir birlik olarak oluşturulmasının nedeni 4096 byte'ın son kısmında "SWAPSAPCE2" karakterlerini içeren bir sihirli 
+    sayının bulundurulmasıdır. Örneğin biz bu başlık kısmını şöyle gözlemleyebiliriz. 
+
+    $ dd if=/dev/zero of=myswapfile bs=1M count=50 
+    50+0 kayıt girdi
+    50+0 kayıt çıktı
+    52428800 bayt (52 MB, 50 MiB) kopyalandı, 0,13009 s, 403 MB/s
+
+    $ mkswap myswapfile
+    mkswap: myswapfile: insecure permissions 0644, fix with: chmod 0600 myswapfile
+    swapspace sürüm 1 kuruluyor, boyut = 50 MiB (52424704 bayt)
+    bir etiket yok, UUID=99c9c4d7-8065-495d-9bc2-d631b9f8956a
+
+    Burada 50 MB'lik bir dosya oluşturup orayı takas alaın olarak organize ettik. "mkswap" tek yaptığı şey aslında 
+    yukarıdaki birliğe ygun biçimde metadata bilgilerini takas alaının ilk slotuna yerleştirmektir. Şimdi dosyayı 
+    "hexdump" programıyla inceleyelim:
+
+    $ hexdump -C myswapfile
+    00000000  00 00 00 00 00 00 00 00  00 00 00 00 00 00 00 00  |................|
+    *
+    00000400  01 00 00 00 ff 31 00 00  00 00 00 00 99 c9 c4 d7  |.....1..........|
+    00000410  80 65 49 5d 9b c2 d6 31  b9 f8 95 6a 00 00 00 00  |.eI]...1...j....|
+    00000420  00 00 00 00 00 00 00 00  00 00 00 00 00 00 00 00  |................|
+    *
+    00000ff0  00 00 00 00 00 00 53 57  41 50 53 50 41 43 45 32  |......SWAPSPACE2|
+    00001000  00 00 00 00 00 00 00 00  00 00 00 00 00 00 00 00  |................|
+    *
+    03200000
+
+    "hexdump" programı içi sıfırlarla dolu olan bölümleri varsayılan durumda göstermemktedir. Eğer ilk 4096 byte'ın 
+    tamamını görmek istiyorsanız komutu şöyle çalıştırabilirsiniz:
+
+    $ hexdump -C -v -m 4096 myswapfile 
+
+    Takas alanın 0'ıncı slotundaki metada bilgileri şunlardır:
+
+    ┌────────┬───────┬────────────────┬───────────────────────────────────────────┐
+    │ Offset │ Boyut │    Alan Adı    │                 Açıklama                  │
+    ├────────┼───────┼────────────────┼───────────────────────────────────────────┤
+    │      0 │  1024 │ bootbits[1024] │ Disklabel/boot sektörü için ayrılmış alan │
+    │   1024 │     4 │ version        │ Header sürümü; yalnızca 1 kabul edilir    │
+    │   1028 │     4 │ last_page      │ Kullanılabilir son slotun numarası        │
+    │   1032 │     4 │ nr_badpages    │ badpages dizisindeki bozuk slot sayısı    │
+    │   1036 │    16 │ sws_uuid[16]   │ Takas alanının UUID'si (blkid kullanır)   │
+    │   1052 │    16 │ sws_volume[16] │ Etiket (mkswap -L); çekirdek kullanmaz    │
+    │   1068 │   468 │ padding[117]   │ Kullanılmayan dolgu alanı (117 * 4)       │
+    │   1536 │  2550 │ badpages[]     │ Bozuk slot numaraları (en fazla 637)      │
+    │   4086 │    10 │ magic[10]      │ İmza: "SWAPSPACE2" (sayfanın sonu)        │
+    └────────┴───────┴────────────────┴───────────────────────────────────────────┘
+
+    Çekirdek takas alanlarını swap_info_struct isimli bir yapıyla temsil etmektedir. swap_info_struct "include/inux/swap.h" 
+    dosyası içerisinde yapısı şöyle tanımlanmıştır:
+
+    struct swap_info_struct {
+        struct percpu_ref users;	            /* indicate and keep swap device valid. */
+        unsigned long	flags;		            /* SWP_USED etc: see above */
+        signed short	prio;		            /* swap priority of this type */
+        struct plist_node list;		            /* entry in swap_active_head */
+        signed char	type;		                /* strange name for an index */
+        unsigned int	max;		            /* size of this swap device */
+        struct swap_cluster_info *cluster_info; /* cluster info. Only for SSD */
+        struct list_head free_clusters;         /* free clusters list */
+        struct list_head full_clusters;         /* full clusters list */
+        struct list_head nonfull_clusters[SWAP_NR_ORDERS];
+                                                /* list of cluster that contains at least one free slot */
+        struct list_head frag_clusters[SWAP_NR_ORDERS];
+                        /* list of cluster that are fragmented or contented */
+        unsigned int pages;		                /* total of usable pages of swap */
+        atomic_long_t inuse_pages;	            /* number of those currently in use */
+        struct swap_sequential_cluster *global_cluster;     /* Use one global cluster for rotating device */
+        spinlock_t global_cluster_lock;	        /* Serialize usage of global cluster */
+        struct rb_root swap_extent_root;        /* root of the swap extent rbtree */
+        struct block_device *bdev;	            /* swap device or bdev of swap file */
+        struct file *swap_file;		            /* seldom referenced */
+        struct completion comp;		            /* seldom referenced */
+        spinlock_t lock;		                /*
+                                                * protect map scan related fields like
+                                                * inuse_pages and all cluster lists.
+                                                * Other fields are only changed
+                                                * at swapon/swapoff, so are protected
+                                                * by swap_lock. changing flags need
+                                                * hold this lock and swap_lock. If
+                                                * both locks need hold, hold swap_lock
+                                                * first.
+                                                */
+        struct work_struct discard_work;        /* discard worker */
+        struct work_struct reclaim_work;        /* reclaim worker */
+        struct list_head discard_clusters;      /* discard clusters list */
+        struct plist_node avail_list;           /* entry in swap_avail_head */
+        const struct swap_ops *ops;
+    };
+
+    Buradaki önemli alanların açıklamalarını aşağıdaki tabloda özet olarak veriyoruz:
+
+    ┌────────────────────┬───────────────────────────────────┬──────────────────────────────────────────────────┐
+    │        Alan        │                Tür                │                      Görevi                      │
+    ├────────────────────┼───────────────────────────────────┼──────────────────────────────────────────────────┤
+    │ users              │ struct percpu_ref                 │ Aygıtı geçerli tutan referans (get_swap_device)  │
+    │ type               │ signed char                       │ Bu alanın swap_info[] içindeki indeksi           │
+    │ flags              │ unsigned long                     │ SWP_USED, SWP_WRITEOK, SWP_BLKDEV, SWP_FS_OPS,   │
+    │                    │                                   │ SWP_SOLIDSTATE, SWP_SYNCHRONOUS_IO ...           │
+    │ prio               │ signed short                      │ Öncelik; büyük olan önce kullanılır              │
+    │ list               │ struct plist_node                 │ swap_active_head listesindeki düğüm              │
+    │ avail_list         │ struct plist_node                 │ swap_avail_head listesindeki düğüm               │
+    │ max                │ unsigned int                      │ Aygıtın toplam slot sayısı (header dahil)        │
+    │ pages              │ unsigned int                      │ Kullanılabilir slot sayısı (header/bozuk hariç)  │
+    │ inuse_pages        │ atomic_long_t                     │ Dolu slot sayısı                                 │
+    │ cluster_info       │ struct swap_cluster_info *        │ Küme dizisi; her küme kendi swap table'ını       │
+    │                    │                                   │ (count, PFN/shadow, bad) tutar                   │
+    │ free_clusters      │ struct list_head                  │ Tamamen boş kümeler                              │
+    │ nonfull_clusters[] │ struct list_head [SWAP_NR_ORDERS] │ Order başına en az bir boş slotu olan kümeler    │
+    │ frag_clusters[]    │ struct list_head [SWAP_NR_ORDERS] │ Order başına parçalı/çekişmeli kümeler           │
+    │ full_clusters      │ struct list_head                  │ Tamamen dolu kümeler                             │
+    │ discard_clusters   │ struct list_head                  │ Discard bekleyen kümeler                         │
+    │ global_cluster     │ struct swap_sequential_cluster *  │ Dönen disklerde tek global ayırma imleci         │
+    │ lock               │ spinlock_t                        │ inuse_pages ve küme listelerini korur            │
+    │ swap_extent_root   │ struct rb_root                    │ offset → aygıt bloğu extent ağacı                │
+    │ bdev               │ struct block_device *             │ Verinin gittiği blok aygıtı                      │
+    │ swap_file          │ struct file *                     │ swapon ile açılan dosya ya da aygıt dosyası      │
+    │ discard_work       │ struct work_struct                │ Bekleyen kümeleri discard eden worker            │
+    │ reclaim_work       │ struct work_struct                │ Dolu kümelerde swap cache geri kazanımı          │
+    └────────────────────┴───────────────────────────────────┴──────────────────────────────────────────────────┘
+
+    Tüm takas alanları da "mm/swafile.c" dosyasında swap_info isimli bir dizide saklanmaktadır:
+
+    struct swap_info_struct *swap_info[MAX_SWAPFILES];
+
+    Buradaki MAX_SWAPFILES sembolik sabiti güncel çekirdeklerde şöyle oluşturulmuştur:
+
+    #define MAX_SWAPFILES                               \
+        ((1 << MAX_SWAPFILES_SHIFT) - SWP_DEVICE_NUM -  \
+        SWP_MIGRATION_NUM - SWP_HWPOISON_NUM -          \
+        SWP_PTE_MARKER_NUM)
+
+    Tipik bir x86-64 dağıtım çekirdeğinde MAX_SWAPFILES değeri 24'tür. Yani en fazla 24 tane takas alanı oluşturulmaktadır. 
+
+    Takas alanının çekirdek tarafından mantıksal olarak slotlara ayrıldığını belirtmiştik. İşte slotlar da mantıksal 
+    olarak kümelere (clusters) ayrılmaktadır. Bir küme 512 ardışıl slottan olulmaktadır. Böylece bir küme 2^12 * 2^9 = 
+    2^21 = 2 MB alan belirtmektedir. Böylece aynı zamanda takas alanı her biri 2 MB büyüklüğünde kümelerden oluşmatadır. 
+    Yine her kümeye ilki 0 olmak üzere artan sırada bir sayı karşılık düşürülmüştür. Örneğin:
+
+    küme 0 : slot       0 ...   511    (slot 0 kullanılmıyor, başlık)
+    küme 1 : slot     512 ...  1023
+    küme 2 : slot    1024 ...  1535
+    ...
+    küme 31: slot   15872 ... 16383
+
+    Kümelere neden gereksinim duyulduğunu açıklayacağız. Bir sayfa tipik olarak 4K büyüklükte olsa da Linux çekirdeği 
+    bazı durumlarda 4K'dan büyük sayfalar da kullanabilmektedir. Eğer 4K'dan büyük sayfalar söz konusu ise bu sayfalar 
+    takas alanında birden fazla slot işgal etmektedir. Anımsanacağı gibi dosyanın parçaları olan önbellek birimlerine
+    "folio" deniliyordu. Bir folio tipik olarak bir sayfa olsa da bir sayfadan büyük de olabilmekteydi. İşte bir dosyanın 
+    bir kısmı syfa önbelleğinden swap-out yapılırken eğer folio bir sayfadan büyükse onun için takas dosyasında ardışıl 
+    birden fazla slot ayrılmaktadır. Yani özetle genel olarak swap-out yapılan birim 4K olsa da bundan büyük de 
+    olabilmektedir. Bu durumda 4K'dan büyük birimler için takas alanında ardışıl slotlar tahsis edilmektedir. İşte her 
+    kümenin bir düzey (order) büyüklüğü vardır. Bu kğmenin düzeyi o kümedeki birimlerin kaçar slottan oluştuğunu 
+    belirtmektedir. Böylece her küme aslında 2'nin kuvveti olan belli bir uzunluktaki birimleri tutmaktadır. Örneğin 
+    bir kümenin düzeyi 3 ise o küğme içerisinde 2^3 = 8 slotluk birimler bulunmaktadır. Tabii takas birimleri tipik 
+    olarak 4K olduğu için kümelerin düzeyleri de tipik olarak 0 (yani 2^0)'dır. Başka bir deyişle tipik kümeler 4K'lık 
+    birimleri tutmaktadır.
+
+    Çekirdek kümeleri "mm/swap.h" dosyası içerisinde swap_cluster_info isimli bir yapıyla temsil etmektedir:
+
+    struct swap_cluster_info {
+        spinlock_t lock;
+        u16 count;
+        u8 flags;
+        u8 order;
+        atomic_long_t __rcu *table;
+        unsigned int *extend_table;
+    #ifdef CONFIG_MEMCG
+        struct swap_memcg_table *memcg_table;
+    #endif
+    #if !SWAP_TABLE_HAS_ZEROFLAG
+        unsigned long *zero_bitmap;
+    #endif
+        struct list_head list;
+    };
+
+    Bu yapının elemanlarının anlamları şöyledir:
+
+    ┌──────────────┬──────────────────────────────────────────────────────────┐
+    │     Alan     │                        Açıklama                          │
+    ├──────────────┼──────────────────────────────────────────────────────────┤
+    │ lock         │ list dışındaki alanları ve kümenin slot'larını korur     │
+    │ count        │ Kümedeki kullanılan slot sayısı                          │
+    │ flags        │ enum swap_cluster_flags: kümenin durumu ve listesi       │
+    │ order        │ Kümenin düzeyi                                           │
+    │ table        │ Takas tablosu: slot başına takas cache PFN/shadow/count  │
+    │ extend_table │ Büyük takas count değerleri için ek tablo                │
+    │ memcg_table  │ Slot'ların memcg kaydı (CONFIG_MEMCG)                    │
+    │ zero_bitmap  │ Zero-fill bilgisi tabloya sığmıyorsa ayrı bitmap         │
+    │ list         │ si içindeki küme listelerinden birine bağlanır           │
+    └──────────────┴──────────────────────────────────────────────────────────┘
+
+    Takas alaınındaki tüm kümeler ayrıca swap_info_struct yapısının içerisindeki cluster_info gösterici dizisinde de 
+    tutulmaktadır. 
+
+    struct swap_info_struct {
+        /* ... */
+
+        struct swap_cluster_info *cluster_info; /* cluster info. Only for SSD */
+       
+        /* ... */
+    };
+
+    Takas alanı içerisindeki toplam kmelerin sayısı ayrıca tutulmamaktadır. Çekirdek bu değere gereksinim duyduğu zaman
+    onu aşağıdaki ifadeyele elde edebilmektedir:
+    
+    nr_clusters = DIV_ROUND_UP(si->max, SWAPFILE_CLUSTER);
+
+    Buradaki max swap_info_struct içerisindeki takas alanında bulunan slot sayısını belirtmektedir. SWAPFILE_CLUSTER 
+    ise bir küenin kaç slottan oluştuğuna ilişkin sembolik sabittir. Bunun 512 olduğunu belirtmiştik. 
+    
+    Takas alanındaki kümelerle ilgili veri yapılarını aşağıdaki şekille betimliyoruz:
+
+
+    swap_info[MAX_SWAPFILES]           (mm/swapfile.c, global)
+    ┌──────────────┐
+    │ swap_info[0] │──┐
+    │ swap_info[1] │  │
+    │     ...      │  │
+    └──────────────┘  │
+                      ▼
+            struct swap_info_struct (si)
+            ┌──────────────────────┐
+            │ ...                  │
+            │ cluster_info  ───────┼──┐
+            │ free_clusters        │  │
+            │ nonfull_clusters[]   │  │
+            │ frag_clusters[]      │  │
+            │ full_clusters        │  │
+            │ discard_clusters     │  │
+            └──────────────────────┘  │
+                                      ▼
+            cluster_info[]  (düşük adres yukarıda)
+            ┌──────────────────────┐
+            │ [0]  slot 0..N-1     │  ← slot 0: takas başlığı
+            ├──────────────────────┤
+            │ [1]  slot N..2N-1    │
+            ├──────────────────────┤
+            │ ...                  │
+            ├──────────────────────┤
+            │ [nr_clusters-1]      │
+            └──────────────────────┘
+            N = SWAPFILE_CLUSTER
+----------------------------------------------------------------------------------------------------------------------*/
+
+/*----------------------------------------------------------------------------------------------------------------------
+                                        125. Ders 20/12/2026 - Pazar
+----------------------------------------------------------------------------------------------------------------------*/
+
+/*----------------------------------------------------------------------------------------------------------------------
+    Çekirdek takas alanındaki kümeleri (clusters) takas alanını temsil eden swap_info_struct yapısında dört ayrı bağlı 
+    listede tutmaktadır:
+
+    struct swap_info_struct {
+        /* ... */
+        
+        struct list_head free_clusters;         
+        struct list_head full_clusters;         
+        struct list_head nonfull_clusters[SWAP_NR_ORDERS];
+        struct list_head frag_clusters[SWAP_NR_ORDERS];
+        
+        /* ... */ 
+    };
+
+    Bir takas alanındaki tamamen boş kümeler free_clusters bağlı listesinde tutulmaktadır. CPU'da çalışan çekirdek 
+    kodu yeni bir küme kullanacağı zaman bu listeden kümeyi elde etmektedir. full_clusters takas alanındaki tamamen dolu 
+    olan kümeleri tutmaktadır. nonfull_clusters bir bağlı liste dizisidir. Bu dizide tamamen dolu olmayan yani kısmen 
+    dolu olan kümeler düzeylere (order'lara) göre farklı bağlı listelerde tutulmaktadır. Örneğin nonfull_clusters[2] 
+    bağlı listesi düzey = 2 olan (order = 2 olan) tam dolu olmayan kümelerin listesidir. frag_clusters dizisi ise her 
+    düzey için içerisinde ilgili düzeye göre boş yer olmayan ancak boş slot olan kümeleri tutmaktadır. Örneğin bir 
+    kümenin düzey, 2 olsun. Bu küme içerisinde 4 slotluk birimler bulunmaktadır. Bu kümenin içeisinde yalnızca 2 slot 
+    boş olsun. Bu durumda bu küme boş değildir, dolu değildir, kısmi dolu da değildir, fragmente olmuştur. İşte bu 
+    tür kümeler frag_clusters dizisi bağlı liste dizisi içerisinde tutulmaktadır. 
+----------------------------------------------------------------------------------------------------------------------*/
+
+/*----------------------------------------------------------------------------------------------------------------------
+    Biz yukarıda çekirdeğin takas yönetimi için oluşturduğu temel veri yapılarını gördük. Şimdi iki süreç üzerinde 
+    duracağız:
+
+    1) Çekirdek swap-in işlemi sırasında fiziksel belleğe çekilecek sayfaya ilişkin takas alanı slotlarına nasıl erişmektedir?
+    2) Çekirdek swap-out yaparken takas alanında nasıl yer tahsis edip sayfayı (ya da folio'yu) takas alanına yazmaktadır?
+----------------------------------------------------------------------------------------------------------------------*/
+
+/*----------------------------------------------------------------------------------------------------------------------
+    Sayfa hatası oluştuğunda yani işlemci fiziksel olmayan bir sayfaya erişmek istediğinde çekirdek önce erişilmek istenen 
+    sayfanın tahsis edilmiş bir VMA içerisinde olup olmadığına bakmaktadır. Eğer erişilmek istenen sayfa geçerli bir VMA 
+    içerisindeyse sayfa tablosu girişini (PTE) incelemektedir. Sayfa tablosu girişinin P biti 0'dır. İşte sayfa tablosu 
+    girişinin geri kalan bitleri şu durumlarda olabilmektedir:
+
+    1) Sayfa tablosu girişinin tüm bitleri 0'dır. Bu durumda erişilmek istenen sayfa takas alanında değildir, dosya tabanlı 
+    olarak dosyada da bulunabilir, sayfa malloc gibi bir fonksiyonla ya da doğrudna mmap fonksiyonuyla MAP_ANONYMOUS bayrağı 
+    ile anonim biçimde haritalanmış da olabilir. Eğer sayfa dosya tabanlıysa sayfa dosyadan elde edilir, ancak eğer sayfa
+    anonim bir biçimde haritalanmışsa bu durumda sayfaya ilk kez erişim yapılmaktadır, çekirdek doğrudan fiziksel sayfa 
+    tahsis eder ve sayfa tablosu girişini bu fiziksel sayfayı gösterecek biçimde günceller. 
+
+    2) Sayfa tablosu girişi eğer 0'larla dolu değilse (tabii P biti 0'dır) o sayfa tablosu girişinde takas alaınındaki 
+    yeri belirten bilgi vardır. Bu bilgi izleyen paragraflarda da göreceğimiz gibi zaten sayfa geri alımı (page reclaim)
+    sırasında swap-out yapılırken sayfa tablosu girişine yazılmaktadır. Sayfa tablosu girişindeki bu takas bilgileri 
+    32 bit 64 bit sayfa tablosu girişlerinde farklıdır ve mimariye de bağlıdır. Ancak bu bilgi tipik olarak şöyle bir
+    içeriğe sahiptir:
+
+    ┌──────────────────────────────────────────────────────┬───┐
+    │          takas girişi (tür + ofset)                  │ 0 │ ◄─ present
+    └──────────────────────────────────────────────────────┴───┘
+
+    Anımsanacağı gibi normal fiziksel sayfaya yönlendirilmiş olan sayfa girişlerinin içeriği şöyledi:
+
+    ┌──────────────────────────────────────┬───────────────┬───┐
+    │        fiziksel sayfa numarası       │   bayraklar   │ 1 │ ◄─ present
+    └──────────────────────────────────────┴───────────────┴───┘
+
+    Görüldüğü gibi eğer erişilmek istenen sanal sayfa takas alanındaysa onun yeri zaten sayfa tablosu girişinde "tür" 
+    ve "offset" biçiminde tutulmaktadır. Tür sayfanın hangi takas alanında bulunduğunu belirtmektedir. Tüm takas alanlarının
+    swap_info isimli dizide tutulduğunu belirtmiştik. İşte buradaki tür doğrudan bu dizide bir indeks belietmektedir. 
+    Offset ise o takas alanındaki slotu belirtmektedir. Slotların kümeler içerisinde bulunduğunu anımsayınız. 
+    
+    Yukarıda da belirttiğimiz gibi 32 bit ve 64 bit sistemlerde mimariye de bağlı olarak bu içerik değişebilmektedir. 
+    Linux .ekirdeği bu noktada mimariye bağlı fonksiyonları çağırarak buradaki bilgiyi almaktadır. Örneğin 32 Intel 
+    işlemcilerinde takastaki bir sayfanın sayfa tablosu girişinin bitsel içeriği şöyledir:
+
+     31                      9  8   7   6   5                 1  0
+    ┌─────────────────────────┬───┬───┬───┬───────────────────┬───┐
+    │       Swap Offset       │ 0 │ E │ 0 │     Swap Type     │ 0 │
+    │        (23 bit)         │   │   │   │      (5 bit)      │   │
+    └─────────────────────────┴───┴───┴───┴───────────────────┴───┘
+
+    ┌──────┬───────────────┬───────────────────────────────────────────┐
+    │ Bit  │     Alan      │                 Açıklama                  │
+    ├──────┼───────────────┼───────────────────────────────────────────┤
+    │  0   │ Present       │ Daima 0 → erişimde #PF                    │
+    │ 1–5  │ Swap Type     │ swap_info[] indeksi (5 bit)               │
+    │  6   │ —             │ Kullanılmıyor (0)                         │
+    │  7   │ SWP_EXCLUSIVE │ _PAGE_SWP_EXCLUSIVE (= _PAGE_PSE)         │
+    │  8   │ PROTNONE      │ 0 olmalı; pte_present() bunu da test eder │
+    │ 9–31 │ Swap Offset   │ Takas alanındaki sayfa slotu              │
+    └──────┴───────────────┴───────────────────────────────────────────┘
+
+    Görüldüğü gibi 32 bit Intel işlemcilerinde sayfa tablosu girişlerinin 5 biti "tür (type)", 23 biti offset 
+    belirtmektedir. Bu durumda 32 bit Intel işlemcilerinin bulunduğu Linux sistemlerinde bir takas alanının maksimum 
+    büyüklüğü 2^23 * 2^12 = 2^35 = 32 GB'dir. 
+    
+    64 bit Intel işlemcilerindeki sayfa tablosu girişindeki takas içeriği de şöyledir:
+
+     63       59 58                        9  8   7   6   5   4   3   2   1   0
+    ┌───────────┬───────────────────────────┬───┬───┬───┬───┬───┬───┬───┬───┬───┐
+    │           │             Donanım Adı → │ G │ L │ D │ A │CD │WT │ U │ W │ P │
+    ├───────────┼───────────────────────────┼───┼───┼───┼───┼───┼───┼───┼───┼───┤
+    │ Swap Type │       ~Swap Offset        │ 0 │ 0 │ X │ X │ X │ E │ F │SD │ 0 │
+    │  (5 bit)  │      (50 bit, ters)       │   │   │   │   │   │   │   │   │   │
+    └───────────┴───────────────────────────┴───┴───┴───┴───┴───┴───┴───┴───┴───┘
+
+    ┌───────┬────────────────┬────────────────────────────────────────┐
+    │  Bit  │      Alan      │                Açıklama                │
+    ├───────┼────────────────┼────────────────────────────────────────┤
+    │   0   │ Present        │ Daima 0 → erişimde #PF                 │
+    │   1   │ SWP_SOFT_DIRTY │ Soft-dirty bilgisini swap'ta korur     │
+    │   2   │ SWP_UFFD_WP    │ userfaultfd write-protect işareti      │
+    │   3   │ SWP_EXCLUSIVE  │ PG_anon_exclusive bilgisini korur      │
+    │   4   │ —              │ Kullanılmıyor (X)                      │
+    │  5–6  │ A / D          │ Kullanılmaz: donanım erratası          │
+    │   7   │ PSE            │ 0 olmalı; pmd_present() L'yi test eder │
+    │   8   │ PROTNONE       │ 0 olmalı; pte_present() bunu test eder │
+    │ 9–58  │ ~Swap Offset   │ Ters çevrilmiş slot numarası           │
+    │ 59–63 │ Swap Type      │ swap_info[] indeksi                    │
+    └───────┴────────────────┴────────────────────────────────────────┘
+
+    Görüldüğü gibi 64 bit Intel işemcilerinde "offset" yan slotun yeri için 50 bit yer ayrılmıştır. Bu sistemlerde 
+    bir takas alanının maksimum büyüklüğü için sınır yok gibidir.    
+
+    Sayfa tablosu girişi takastaki yeri belirtiyorsa çekirdek akışı aşağıdaki biçimde işlem yapmaktadır:
+
+    İşlemci sayfa tablosu girişine erişir
+                │
+                ▼
+    İşlemci present = 0 görür ──► sayfa hatası
+                │
+                ▼
+    Çekirdek PTE'yi okur ──► takas girişi (swap entry)
+                │
+                ▼
+    Takas girişi ikiye ayrılır ──► tür (type) + ofset (offset)
+                │
+                ▼
+    Tür ──► takas alanı tanımlayıcısı (hangi alan?)
+                │
+                ▼
+    Takas önbelleği ve zswap denetimi (sayfa zaten bellekte mi?)
+                │
+                ▼
+    Ofset ──► diskteki konum
+                │        ├─ disk bölümü: doğrudan çarpma
+                │        └─ takas dosyası: extent araması
+                ▼
+    Diskten okuma (+ ileri okuma)
+                │
+                ▼
+    PTE yeniden kurulur, proses kaldığı yerden devam eder
+
+    3) Sayfa tablosu girişi eğer 0'larla dolu değilse özel bir durum da söz konusu olabilmektedir. Buna "bu özel 
+    duruma "göç girişleri (migration PTE)" denilmektedir. Çekirdek bir sayfayı fiziksel bellekte bir yerden başka bir 
+    yere taşırken (örneğin bellek sıkıştırma ya da NUMA dengeleme sırasında) sayfat tablosu girişine geçici olarak bir 
+    göç girişi yazar. Bu sırada sayfaya erişen prosesler, taşıma bitene kadar bekletilir. 
+
+    Aşağıda çekirdeğin sayfa tablosu girişinin türüne bakıp gittiği yolu bir şekille betimliyoruz:
+
+                         PTE okunur
+                             │
+          ┌──────────────────┼───────────────────┐
+          ▼                  ▼                   ▼
+    tümüyle sıfır       present = 1     present = 0, sıfır değil
+          │                  │                   │
+          ▼                  ▼                   ▼
+   ilk erişim ya da    hak sorunu:      takas girişi ya da
+   dosya tabanlı:      yazmada          özel amaçlı giriş
+   yeni sayfa          kopyalama vs.             │
+   tahsis et                                     ▼
+                                           swap-in yolu
+                                          (do_swap_page)
+----------------------------------------------------------------------------------------------------------------------*/
+
+/*----------------------------------------------------------------------------------------------------------------------
+    Şimdi sayfa hatası oluştuğunda çekirdeğin sayfa tablosu girişine bakıp girişte "tür" ve "offset" biçiminde takas 
+    girişinin bulunduğunu düşünelim. Peki çekirdek ilgili slota nasıl erişmektedir? Takas alanın bir dosya olduğunu 
+    düşünelim ve örneğin sayfa tablosu girişindeki "offset" yani slot numarası 1234 olsun. İlk bakışta çekirdeğin 
+    1234 numaralı slotun offset numarasını hesaplayıp dosya sistemi yoluyla dosyaya erişeceğini düşünebilirsiniz. 
+    Örneğimizde 1234 numaralı slot'un takas dosyasındaki offset'i 1234 * 4096 = 5054464 değerindedir. Çekirdek bu 
+    dosyanın bu offset'inden slotu okuyabilir. Ancak burada bir sorun vardır. Takas dosyasına erişilirken dosya sisteminin 
+    kullanılması sorunlara yol açabilmektedir. Çünkü dosya sistemi ile işlemler de takas işlemlerine yol açabilir,  
+    ayrıca dosya sistemi yoluyla ile takas dosyasındaki ilgili offset'e erişmek yavaş bir işlemdir. İşte bu nedenlerle
+    Linux çekirdeği takas dosyasındaki slotlara dosya sisteminin içinden geçmeden blok düzeyinde (sektör temelinde)
+    doğrudan erişmektedir. Fakat dosyalar anımsanacağı gibi disk üzerinde ardışıl olmayan bloklarda tutulmaktadır. 
+    Çekirdeğin takas slotlarına doğrudan erişebilmesi için slotların diskte hangi bloklarda (sektörlere) olduğunu 
+    bilmesi gerekir. İşte çekirdek "swapon" işlemi ile takas dosyası kullanıma hazır hale getirilirken dosyanın bloklarını 
+    da etkin bir biçimde dosya sistemindne elde edip bir veri yapısında saklamaktadır. 
+
+    Tipik olarak ext dosya sistemleri gibi dosya sistemleri bir dosya bütüyülürken mümkün olduğu kadar diskte ardşıl
+    bloklar tahsis etmektedir. Ancak ardışıl blok bulunamadığında artık tahsisat ardışıl olmayan bloklar biçiminde 
+    yapılmaktadır. Bütün bu süreç dikkate alındığında takas dosyası diskte parçalanmış bir biçimde bulunabilmektedir. 
+    Burada parça demekle diskteki dosya için diskte tahsis edilmiş olan ardışıl blokları kastediyoruz. Bunu şöyle 
+    bir şekille betimleyebiliriz:
+
+    Disk Blok
+    Numarası
+            ┌──────────────────────────────┐
+         0  │ ...                          │
+            ├──────────────────────────────┤
+      1000  │ Başka Dosya (A)              │
+            ├──────────────────────────────┤
+      1200  │░░ Takas Dosyası - Parça 1 ░░░│ ◄── Dosya Blokları    0 ..  799
+            │░░ 800 Ardışıl Blok ░░░░░░░░░░│
+            ├──────────────────────────────┤
+      2000  │ Başka Dosya (B)              │
+            ├──────────────────────────────┤
+      2500  │░░ Takas Dosyası - Parça 2 ░░░│ ◄── Dosya Blokları  800 .. 1099
+            │░░ 300 Ardışıl Blok ░░░░░░░░░░│
+            ├──────────────────────────────┤
+      2800  │ Başka Dosya (C)              │
+            ├──────────────────────────────┤
+      5000  │░░ Takas Dosyası - Parça 3 ░░░│ ◄── Dosya Blokları 1100 .. 1999
+            │░░ 900 Ardışıl Blok ░░░░░░░░░░│
+            ├──────────────────────────────┤
+      5900  │ Başka Dosya (D)              │
+            ├──────────────────────────────┤
+            │ ...                          │
+            └──────────────────────────────┘
+
+    Burada takas dosyası diskte ardışıl üç parçadan oluşmaktadır. İşte "swapon" işlemi sırasında bu parçalar diskte 
+    bulunmakta ve bu parçaların diskte hangi bloklardan başladığı ve ne kadar uzun sürdüğü izleyen paragraflarda ele 
+    alacağımız gibi kımızı-siyah ağacında (red-block tree) bir veri yapısı biçiminde tutulmaktadır. 
+
+    Çekirdek bir takas dosyasının diskteki bir parçasını (takas dosyası dikte parçalanmış olabilir) swap_extent isimli 
+    yapıyla temsil etmektedir. Bu yapı güncel çekirdeklerde "include/linux/swap.h" dosyası içerisinde şöyle tanımlanmıştır:
+
+    struct swap_extent {
+        struct rb_node rb_node;
+        pgoff_t start_page;
+        pgoff_t nr_pages;
+        sector_t start_block;
+    };
+
+    Bu elemanların anlamlaı şöyledir:
+
+    ┌─────────────┬────────────────┬──────────────────────────────────────────────┐
+    │   Eleman    │      Tür       │                   Açıklama                   │
+    ├─────────────┼────────────────┼──────────────────────────────────────────────┤
+    │ rb_node     │ struct rb_node │ swap_info_struct içindeki swap_extent_root   │
+    │             │                │ rbtree'sine bağlanmak için kullanılan düğüm. │
+    │             │                │ Ağaç start_page değerine göre sıralıdır.     │
+    ├─────────────┼────────────────┼──────────────────────────────────────────────┤
+    │ start_page  │ pgoff_t        │ Parçanın takas alanı içindeki ilk sayfa      │
+    │             │                │ numarası (swap offset). Takas dosyasında     │
+    │             │                │ genellikle dosya içindeki sayfa offset'idir. │
+    ├─────────────┼────────────────┼──────────────────────────────────────────────┤
+    │ nr_pages    │ pgoff_t        │ Parçadaki ardışıl sayfa sayısı. Parça        │
+    │             │                │ [start_page, start_page + nr_pages)          │
+    │             │                │ aralığını kapsar.                            │
+    ├─────────────┼────────────────┼──────────────────────────────────────────────┤
+    │ start_block │ sector_t       │ Parçanın diskteki ilk bloğu. Türü sector_t   │
+    │             │                │ olsa da birimi 512 byte'lık sektör değil,    │
+    │             │                │ PAGE_SIZE'dır. IO  sırasında                 │
+    │             │                │ << (PAGE_SHIFT - 9) ile sektöre çevrilir.    │
+    └─────────────┴────────────────┴──────────────────────────────────────────────┘
+
+    Görüldüğü gibi parça hakkında bütün bilgiler swap_extent nesnesinin içerisinde tutulmaktadır. 
+
+----------------------------------------------------------------------------------------------------------------------*/
+
+/*----------------------------------------------------------------------------------------------------------------------
+         
+----------------------------------------------------------------------------------------------------------------------*/
+
+/*----------------------------------------------------------------------------------------------------------------------
+         
+----------------------------------------------------------------------------------------------------------------------*/
+
+/*----------------------------------------------------------------------------------------------------------------------
+         
+----------------------------------------------------------------------------------------------------------------------*/
+
+/*----------------------------------------------------------------------------------------------------------------------
+         
+----------------------------------------------------------------------------------------------------------------------*/
+
+/*----------------------------------------------------------------------------------------------------------------------
+         
 ----------------------------------------------------------------------------------------------------------------------*/
 
