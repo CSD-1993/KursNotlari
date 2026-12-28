@@ -17,7 +17,7 @@
 
                         Kurs Notları E-kitap haline de getirilmektedir: linuxkernelbook.readthedocs.io
 
-                                        Son Güncelleme: 24/12/2026 - Perşembce
+                                        Son Güncelleme: 28/12/2026 - Pazartesi
 
 ----------------------------------------------------------------------------------------------------------------------*/
 
@@ -4229,13 +4229,13 @@ void exit_sys(const char *msg)
         return nr;
     }
 
-    Fonksiyonda önce bazı clone bayraklarının ve sonlnama sinyalinin geçerliliğinin kontrol edildiğini görüyorsunuz. 
-    Sonra trace işlemleri için belirleme yapılmıştır. Ancak yukarıda da belirttiğimiz gibi ana işlevsellik copy_process
+    Fonksiyonda önce bazı clone bayraklarının ve sonlanma sinyalinin geçerliliğinin kontrol edildiğini görüyorsunuz. 
+    Sonra trace işlemleri için belirlemeler yapılmıştır. Ancak yukarıda da belirttiğimiz gibi ana işlevsellik copy_process
     fonksiyonu tarafından yapılmaktadır. 
     
     copy_process fonksiyonunda önce clone bayraklarının tutarlı ve geçerli olup olmadığı kontrol edilmiştir. Sonra 
-    dup_task_struct fonksiyonu çağrılarak yeni bir task_struct nesnesi yaratılıp çağrıyı yapan thread'in task_struct 
-    nesnesi yeni yaratılan task_struct nesnesine kopyalanmıştır. 
+    dup_task_struct fonksiyonu çağrılarak yeni bir task_struct nesnesi yaratılmış, çağrıyı yapan thread'in task_struct 
+    nesnesinin içeriği yeni yaratılan task_struct nesnesine kopyalanmıştır. 
 
     __latent_entropy struct task_struct *copy_process(
                 struct pid *pid,
@@ -4370,7 +4370,7 @@ void exit_sys(const char *msg)
         return NULL;
     } 
 
-    Fonksiyonun temel akışı şöyledir:
+    Fonksiyonun temel çağrı zinciri şöyledir:
 
     dup_task_struct(current, node)
         ├─ alloc_task_struct_node()         ← task_struct için slab nesnesi
@@ -4383,7 +4383,7 @@ void exit_sys(const char *msg)
         └─ return tsk                       ← hata durumunda NULL
 
     Burada alloc_task_struct_node fonksiyonu belirtilen NUMA düğümünden task_struct için oluşturulmuş olan dilim 
-    öncelleğini kullanarak task_struct nesnesini tahsis etmektedir. Bu fonksiyon da şöyle tanımlanmıştır:
+    önbelleğini kullanarak task_struct nesnesini tahsis etmektedir. Bu fonksiyon da şöyle tanımlanmıştır:
 
     static inline struct task_struct *alloc_task_struct_node(int node)
     {
@@ -4391,9 +4391,9 @@ void exit_sys(const char *msg)
     }
 
     dup_task_struct fonksiyonu içerisinde alloc_task_struct_node çağrısından sonra arch_dup_task_struct fonksiyonu 
-    çağrılmıştır. İşte işlemi uygulayan thread'in task_struct nesnesini yeni task_struct nesnesine kopyalanması bu 
+    çağrılmıştır. İşte işlemi uygulayan thread'in task_struct nesnesinin yeni task_struct nesnesine kopyalanması bu 
     fonksiyon içerisinde yapılmaktadır. arch_dup_task_struct fonksiyonu farklı mimariler için onlara özgü birtakım
-    ayrıntıları da içerecek biçimde ayrı ayrı yazılmıştır. Örneğin x86 için bu fonksiyon şöyle tanımlanmıştır:
+    ayrıntıları da göz önüne alacak biçimde ayrı ayrı yazılmıştır. Örneğin x86 için bu fonksiyon şöyle tanımlanmıştır:
 
     int arch_dup_task_struct(struct task_struct *dst, struct task_struct *src)
     {
@@ -4410,21 +4410,23 @@ void exit_sys(const char *msg)
     Burada görüldüğü gibi işlemi uygulayan thread'in task_struct nesnesi yeni yaratılan task_struct nesnesine memcpy_and_pad
     fonksiyonuyla kopyalanmaktadır. 
     
-    Bundan sonra yeni yaratılan thread için  alloc_thread_stack_node fonksiyonu ile çekirdek stack'i tahsisatı yapılmıştır. 
+    Bundan sonra yeni yaratılan thread için alloc_thread_stack_node fonksiyonu ile çekirdek stack'i için tahsisat yapılmıştır. 
     Thread'lerin hem kullanıcı alanlarında hem de çekirdek alanlarında stack'leri vardır. Thread akışı bir sistem fonksiyonu 
-    ile çekirdek moduna geçtiğinde bağlamsal geçiş sırasında thread'in stack'i de otomatik olarak çekirdek alanında tahsis 
-    edilen çekirdek stack alanını kullanmaya başlamaktadır. Buna stack değişimi "stack switch" de denilmektedir. Eğer bir 
-    stack değişimi olmasaydı akış çekirdek moduna geçtiğinde kullanıcı modundaki stack güvensiz olduğu için sistem 
-    çökertilebilirdi. Thread'lerin çekirdek stack'leri task_struct yapısının içerisindeki stack isimli elemanda tutulmaktadır. 
-    Çekirdek stack'leri tipik olarak 2 sayfa (örneğin 8192 byte) büyüklüğünde tahsis edilmektedir. Thread'lererin kullanıcı 
+    ile çekirdek moduna geçtiğinde bağlamsal geçiş sırasında thread'in stack'i de çekirdek alanında tahsis edilen çekirdek 
+    stack alanını kullanmaya başlamaktadır. Buna stack değişimi "stack switch" de denilmektedir. Eğer bir stack değişimi 
+    olmasaydı akış çekirdek moduna geçtiğinde kullanıcı modundaki stack güvensiz olduğu için sistem çökertilebilirdi. 
+    Thread'lerin çekirdek stack'leri task_struct yapısının içerisindeki stack isimli elemanda tutulmaktadır. Çekirdek 
+    stack'leri tipik olarak 2 sayfa (örneğin 8192 byte) büyüklüğünde tahsis edilmektedir. Thread'lerin kullanıcı 
     alanındaki stack'leri zaten fork işlemi sırasında üst prosesten alınmaktadır. Yani fork işlemi sırasında zaten 
-    üst prosesin tüm sanal bellek alanı alt prosese aktarıldığı için stack alanı da aktarılmış olmaktadır. Tabii 
-    buradaki aktarın yalnızca bölgeseldir. Alt proseste stack kullanılmaya başlandığında copy-on-write mekanizması 
-    devreye sokularak alt prosesin satck sayfaları üst prosesten ayrıştırılmaktadır. Yeni yaratılan thread için 
-    çekirdek stack'i tahsis edildikten sonra setup_thread_stack fonksiyonu ile asıl task_struct nesnesinin thread_info
-    yapısı yeni yaratılan task_struct nesnesinin thread_info yapısına kopyalanmıştır. 
+    üst prosesin tüm sanal bellek alanı alt prosese kopyalandığı için stack alanı da kopyalanmış olmaktadır. Tabii 
+    buradaki kopyalama yalnızca VMA düzeyindedir. Alt proseste stack kullanılmaya başlandığında özel eşleme (private 
+    mapping) yapıldığı için copy-on-write mekanizması devreye girerek alt prosesin fiziksel stack sayfaları üst prosesten 
+    ayrıştırılmaktadır. Yeni yaratılan thread için çekirdek stack'i tahsis edildikten sonra setup_thread_stack 
+    fonksiyonu ile asıl task_struct nesnesinin thread_info yapısı yeni yaratılan task_struct nesnesinin thread_info 
+    yapısına kopyalanmıştır. 
 
-    Özetle dup_task_struct fonksiyonu yeni bir task_struct nesnesin yaratıp kullanıma hazır hale getirmektedir. 
+    Özetle dup_task_struct fonksiyonu yeni bir task_struct nesnesini yaratıp alt proses ya da thread için onu kullanıma 
+    hazır hale getirmektedir. 
 ----------------------------------------------------------------------------------------------------------------------*/
 
 /*----------------------------------------------------------------------------------------------------------------------
@@ -12334,7 +12336,11 @@ int main(int argc, char *argv[], char *envp[])
 ----------------------------------------------------------------------------------------------------------------------*/
 
 /*----------------------------------------------------------------------------------------------------------------------
-    Peki sayfa geri alımı sırasında sayfa takas aalaına yazılacaksa takas alanı ve slot nasıl tespit edilmektedir? İşte 
+                                        127. Ders 27/12/2026 - Pazar         
+----------------------------------------------------------------------------------------------------------------------*/
+
+/*----------------------------------------------------------------------------------------------------------------------
+    Peki sayfa geri alımı sırasında sayfa takas alaına yazılacaksa takas alanı ve slot nasıl tespit edilmektedir? İşte 
     çekirdek önce sayfa için takas alanını sonra da o takas alanı ieçrisindeki slotu belirlemektedir. Sayfa için hangi 
     takas alanının kullanılacağı takas alanının "önceliğine (priority)" bakılarak belirlenmektedir. Takas alanlarının 
     birer öncelik derecesi vardır. Bu öncelik derecesi swap_info_struct yapısının prio elemanında tutumaktadır:
@@ -12349,18 +12355,229 @@ int main(int argc, char *argv[], char *envp[])
 
     Sistem en öncelikli olan takas alanını kullanmak ister. prio değeri ne kadar yüksekse öncelik o kadar fazladır. 
     Aslında prio değeri "swapon" komutunda (dolayısıyla sys_wapon sistem fonksiyonunda) belirlenmektedir. "swapon" 
-    komutunun "-p" ya da "--priority" komut satırı argümanıyla takas alanının önceliği belirtikebilmektedir. 
+    komutunun "-p" ya da "--priority" komut satırı argümanıyla takas alanının önceliği belirtilebilmektedir. 
+    Çekirdek takas alanı olarak en yüksek önceliğe sahip takas alanını kullanmaktadır. Eğer eşit öncelikli takas 
+    alanları varsa güncel çekirdeklerde bunlar döngüsel biçimde (round robin) seçilmektedir. Fakat her sayfa geri 
+    alımlarında her defasında takas alanını yeniden seçmemektedir. Takas alanı her işlemci ya da çekirdek için işin 
+    başında bir kez seçilir, o işlemci ya da çekirdek o takas alanını kullanmaya devam eder. Tabii işlemciler ya da 
+    çekirdekler takas alanı dolu olmaığı sürece aynı takas alanını da kullanabilmektedir. Takas alanlarından yüksek 
+    öncelikli olanın seçilmesi swap_info dizisinin doğrusal olarak taranmasıyla yapılmaz. Bunun için çekirdekteki 
+    "priority sorted list (plist)" denilen veri yapısı kullanılmaktadır. Biz bu veri yapısını daha önce incelememiştik. 
+    Plist veri yapısı nesneleri öncelik derecelerine (priority) göre bir bağlı listede tutan "atlama listelerine (skip 
+    lists)" benzer bir veri yapısıdır. Bu veri yapısında listenin ucunda her zaman en yüksek öncelikli (öncelikler 
+    eşitse ilk listeye yerleştirilen) nesne bulunmaktadır. Takas alanı dolduğunda bu alan plist listesndne çıkartılmaktadır. 
+    Takas alanınında boş yer oluştuğunda yenidne listeye eklenmektedir. 
 
+    Burada plist veri yapısından temel olarak bahsetmek istiyoruz. plist veriyapısı "include/linux/plist.h" dosyasında 
+    gerçekleştirilmiştir. plist veri yapısı aslında iç içe iki bağlı listeden oluşmuş gibidir. plist listesinin bir 
+    düğümü aşağıdaki plist_node yapısıyla temsil edilmektedir:
 
+    struct plist_node {
+        int                 prio;
+        struct list_head    prio_list;
+        struct list_head    node_list;
+    };
+
+    Buradaki node_list bütün nesneleri öncelik sırasına göre tutan listenin düğümüdür. Eşit öncelikli olanlar FIFO 
+    prensibiyle listede yer almaktadır. prio_list ise farklı öncelikten yalnızca ilk düğümü içeren listenin düğümüdür. 
+    Bu liste ekleme sırasında aynı öncelikli düğümlerin atlanmasını sağlamaktadır. plist veri yapısı düşük değerin 
+    yüksek öncelik belirttiği varsayımıyla oluşturulmuştur. Eğer bunun tersi isteniyorsa (takas alanalarında olduğu gibi)
+    öncelikdeğerlerinin negatifleri kullanılamlıdır. Örneğin öncelik dereceleri 100, 10, 10 ve -1 olan nesneler plist 
+    veri yapısında tutuluyor olsun. Bu iki listenin görünümü şöyle olacaktır:
+
+    prio_list:           A(-100) <──> B(-10) <──────────────> D(1)
+    node_list: HEAD <──> A(-100) <──> B(-10) <──> C(-10) <──> D(1)
+
+    O halde bu plist veri yapısında önceliği en yüksek nesneyi elde etmek için node_list listesiin ilk elemanını elde 
+    etmek yeterlidir. Tabii plist veri yapısının içsel tasarımına ilişkin ayrıntılar vardır. Örneğin bu veri yapısına 
+    nasıl düğüm eklendiği ve nasıl düğüm silindiği gibi. Biz burada bu ayrıntılar üzerinde durmayacağız. 
+
+    Takas alanaları için oluşturulan plist veri yapısının ilk elemanı güncel çekirdeklerde "mm/swapfile.c" dosyasındaki 
+    swap_avail_head isimli global değişkende tutulmaktadır.:
+
+    static PLIST_HEAD(swap_avail_head);
+
+    swap_info_struct nesnelerinin bu listede tutulmasını aşağıdaki şekille betimleyebiliriz:
+
+     swap_avail_head               swap_info_struct (en öncelikli alan)
+    ┌────────────────┐            ┌──────────────────────┐
+    │ node_list.next │───┐        │ ...                  │
+    │ node_list.prev │   │        │ prio                 │
+    └────────────────┘   │        │ list                 │
+                         │        │ type                 │
+                         │        │ ...                  │
+                         │        ├──────────────────────┤
+                         │        │ avail_list.prio      │
+                         │        │ avail_list.prio_list │
+                         └───────>│ avail_list.node_list │───> sonraki alan
+                                  ├──────────────────────┤
+                                  │ ...                  │
+                                  └──────────────────────┘   
+
+    Takas alanını temsil eden swap_info_struct yapısının takas alanı seçimiyle ilgili elemanlarını aşağıdaki topluca 
+    veriyoruz:
+
+    struct swap_info_struct {
+        /* ... */
+        signed short prio;             /* swap priority of this type */
+        struct plist_node list;        /* entry in swap_active_head */
+        signed char type;              /* strange name for an index */
+        /* ... */
+        struct plist_node avail_list;  /* entry in swap_avail_head */
+        /* ... */
+    };
+
+    "swapon" komutunda eğer bir öncelik belirtilmediyse 6.19 ve sonrasındaki çekirdeklerde varsayılan öncelik -1 alınmaktadır. 
+    (Zaten kullanıcı öncelik olarak negatif bir değer verememktedir.) ancak 6.19 öncesindeki çekirdeklerde varsayılan değerler 
+    hep en küçük değerin bir eksiği biçiminde alınmaktaydı.
+
+    Anımsanacağı gibi "swapon" komutu aslında sys_wapon sistem fonksiyonu çağırmaktaydı. Bu sistem fonsiyonu da "glibc" 
+    kütüphanesindek swapon fonksiyonu ile sarmalanmıştır:
+
+    #include <sys/swap.h>
+
+    int swapon(const char *path, int swapflags);
+
+    Eğer swapon işlemini programlama yoluyla bu fonksiyonu kullanarak yapmak isterseniz. Fonksiyonun ikinci parametresine 
+    (swapflags) hem bir bayrak hem de bir öncelik derecesini bit düzeyinde OR işlemine sokarak vermelisiniz. Örneğin:
+
+    swapon(path, SWAP_FLAG_PREFER | 100);  /* priority: 100 */
+
+    Bu bayrraların listesi şöyşedir:
+
+    ┌────────┬─────────────────────────┬─────────┬────────────────────────────────────────┐
+    │ Bitler │          Sabit          │  Değer  │                 Anlamı                 │
+    ├────────┼─────────────────────────┼─────────┼────────────────────────────────────────┤
+    │ 0 - 14 │ SWAP_FLAG_PRIO_MASK     │ 0x7fff  │ Öncelik değeri (0 - 32767)             │
+    │ 15     │ SWAP_FLAG_PREFER        │ 0x8000  │ Öncelik değeri geçerli                 │
+    │ 16     │ SWAP_FLAG_DISCARD       │ 0x10000 │ Discard kullanımını aç                 │
+    │ 17     │ SWAP_FLAG_DISCARD_ONCE  │ 0x20000 │ Yalnızca swapon sırasında discard      │
+    │ 18     │ SWAP_FLAG_DISCARD_PAGES │ 0x40000 │ Yalnızca boşalan bölümlerde discard    │
+    └────────┴─────────────────────────┴─────────┴────────────────────────────────────────┘
 ----------------------------------------------------------------------------------------------------------------------*/
 
-
 /*----------------------------------------------------------------------------------------------------------------------
-         
-----------------------------------------------------------------------------------------------------------------------*/
+    Takas alanı seçildikten sonra (ya da daha önce seçilmiş olan kullanılırken) çekirdek takas alanında yalnızca o CPU 
+    tarafından kullanılacak bir küme (cluster) seçmektedir. Anımsanacağı gibi her takas alanında farklı durumları belirten 
+    dört küme bağlı listesi vardı:
 
-/*----------------------------------------------------------------------------------------------------------------------
-         
+    struct swap_info_struct {
+        /* ... */
+
+        struct swap_cluster_info *cluster_info;         /* array, one entry per cluster */
+        struct list_head free_clusters;                 /* free clusters list */
+        struct list_head full_clusters;                 /* full clusters list */
+        struct list_head nonfull_clusters[SWAP_NR_ORDERS];
+        struct list_head frag_clusters[SWAP_NR_ORDERS];
+        
+        /* ... */
+    };
+
+    Buradaki swap_cluster_info dizisi o takas alanındaki tüm kümelerin bilgilerini tutmaktadır. free_clusters listesi 
+    tamamen boş olan, full_clusters listesi tamamen dolu olan kümeleri tutmaktadır. nonfull_clusters elemanının ve 
+    frag_clusters elemanının bir bağlı liste dizisi olduğuna dikkat ediniz. Bu diziler sırasıyla tam dolu olmayan ve 
+    fragmente olmuş kğmeleri düzey (order) temelelinde tutmaktadır. 
+
+    Bu listeler arasındaki geçiş kabaca şöyledir: Çekirdek her CPU için ayrı bir kümeyi free_clusters listenin önünden 
+    almaktadır. free_clusters listesindeki kümelerin düzey (order) bilgileri yoktur, bu listeden küme alındığında 
+    bunlara düzey bilgisi iliştirilir. Böylece her CPU aynı takas alanının farklı kğmelerini kullanıyor durumda olmaktadır. 
+    Bu durum CPU'ların birbirlerini beklemesi durumunu elimine etmektedir ilgili CPU'nun kullandığı küme dolunca küme
+    full_clusters listesine eklenmektedir. full_clusters listesindeki kümelerden slot boşaltılınca bu sefer küme 
+    nonfull_clusters listesine taşınmaktadır. Küme tamamen boş hale gelirse yeniden free_clusters listesine eklenmektedir. 
+    frag_clusters listesi daha önceden de belirttiğimiz gibi aslında düzey temelinde tahsisat yapılamayan ama bölünmeden 
+    dolayı boş slotlara sahip olan kümeleri tutmaktadır. 
+
+    Yukarıda kabaca değindiğimiz sürecin aslında bazı ayrıntıları da vardır. Örneğin free_clusters listesinde hiç küme
+    kalmamış olabilir. Bu durumda çekirdek tam dolu olmayan nonfull_clusters kümelerini kullanmaya çalışmaktadır. 
+    Çekirdeğin küme tahsis etmesi güncel çekirdeklerde tüm ayrıntılarıyla aşağıdaki akışla yapılmaktadır:
+
+    ┌──────────────────────────────────────────────────┐
+    │             1) CPU yeni slot istiyor             │
+    │                  (folio, order)                  │
+    └────────────────────────┬─────────────────────────┘
+                             │
+                             ▼
+    ┌──────────────────────────────────────────────────┐
+    │     2) CPU'nun önbellekteki kümesi uygun mu?     ├─ Evet ────────┐
+    │            percpu_swap_cluster[order]            │               │
+    └────────────────────────┬─────────────────────────┘               │
+                             │ Hayır                                   │
+                             ▼                                         │
+    ┌──────────────────────────────────────────────────┐               │
+    │     3) Takas alanını seç: swap_alloc_slow()      │               │
+    └────────────────────────┬─────────────────────────┘               │
+                             │                                         │
+                             ▼                                         │
+    ┌──────────────────────────────────────────────────┐               │
+    │        4) free_clusters: boş küme var mı?        ├─ Evet ────────┤
+    └────────────────────────┬─────────────────────────┘               │
+                             │ Hayır                                   │
+                             ▼                                         │
+    ┌──────────────────────────────────────────────────┐               │
+    │  5) nonfull_clusters[order]: uygun küme var mı?  ├─ Evet ────────┤
+    └────────────────────────┬─────────────────────────┘               │
+                             │ Hayır                                   │
+                             ▼                                         │
+    ┌──────────────────────────────────────────────────┐               │
+    │   6) Toplam takas alanının yarısından fazlası    │               │
+    │    doluysa bir full kümede takas önbelleğini     │               │
+    │                     geri al                      │               │
+    └────────────────────────┬─────────────────────────┘               │
+                             │                                         │
+                             ▼                                         │
+    ┌──────────────────────────────────────────────────┐               │
+    │ 7) frag_clusters[order]: ilk kümede yer var mı?  ├─ Evet ────────┤
+    └────────────────────────┬─────────────────────────┘               │
+                             │ Hayır                                   │
+                             ▼                                         │
+    ┌──────────────────────────────────────────────────┐               │
+    │   8) Yalnızca order 0: daha büyük order'ların    ├─ Evet ────────┤
+    │     frag ve nonfull listelerinde yer var mı?     │               │
+    └────────────────────────┬─────────────────────────┘               │
+                             │ Hayır                                   │
+                             ▼                                         │
+    ┌──────────────────────────────────────────────────┐               │
+    │           9) Bu alanda yer bulunamadı            │               │
+    └──────────────────────────────────────────────────┘               │
+                                                                       │
+                                                                       ▼
+                                                ┌────────────────────────────────────────────┐
+                                                │  10) Slotu ayır, ci->count değerini artır  │
+                                                │             relocate_cluster()             │
+                                                └────────────────────────────────────────────┘
+
+    Bu akış kümelerin nasıl tahsis edildiğinin ayrıntısını vermektedir. Buradan görüldüğü gibi eğe free_clusters 
+    listesinde hiç boş küme yoksa bu kez nonfull_clusters kümesine başvurulmaktadır. Bu listede istenilen düzeyde 
+    boş yer yoksa ama daha büyük düzeylerde boş yerler varsa onlar da seçilebilmektedir. 
+
+    Bir küme seçildikten sonra önce o kümedeki slotlardan tahsisat yapılmaktadır. Küme dolarsa küme full_clusters 
+    listesine yerleştirilip yeni küme yukarıdaki akışla elde edilmektedir. Kümelerin listeler arasında yerleştirilmesi 
+    için relocate_cluster fonksiyonu kullanılmaktadır. Bu fonksiyonun çalışması şöyledir:
+
+                    ┌──────────────────────────────────────────┐
+                    │    relocate_cluster(): ci->count kaç?    │
+                    └─────────────────────┬────────────────────┘
+                                          │
+             ┌────────────────────────────┼────────────────────────────┐
+             │ 0                          │ 1 - 511                    │ 512
+             ▼                            ▼                            ▼
+    ┌────────────────────┐      ┌──────────────────────┐      ┌────────────────────┐
+    │   free_clusters    │      │ frag_clusters[order] │      │   full_clusters    │
+    │   (veya discard)   │      │ CPU kullanmaya devam │      │     küme doldu     │
+    └────────────────────┘      └──────────────────────┘      └─────────┬──────────┘
+                                                                        │
+                                                                        ▼
+                                                    ┌──────────────────────────────────┐
+                                                    │  CPU önbelleğindeki offset = 0   │
+                                                    │ sonraki istekte yeni küme aranır │
+                                                    └──────────────────────────────────┘
+
+
+    
+
+
+
+
 ----------------------------------------------------------------------------------------------------------------------*/
 
 /*----------------------------------------------------------------------------------------------------------------------
