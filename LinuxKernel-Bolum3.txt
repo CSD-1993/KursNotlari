@@ -4430,8 +4430,8 @@ void exit_sys(const char *msg)
 ----------------------------------------------------------------------------------------------------------------------*/
 
 /*----------------------------------------------------------------------------------------------------------------------
-    copy_process fonksiyonunda dup_task_struct fonksiyonu ile yeni bir task_struct nesnesi yaratılıp üst task_struct 
-    nesnesinden yeni yaratılan task_struct nesnesine byte byte kopyalama yapıldıktan sonra artık sıra yeni yaratılan 
+    copy_process fonksiyonunda dup_task_struct` fonksiyonu ile yeni bir task_struct nesnesi yaratıldıktan ve üst task_struct
+    nesnesinden bu yeni yaratılan task_struct nesnesine byte düzeyinde kopyalama yapıldıktan sonra artık sıra yeni yaratılan 
     task_struct nesnesinin düzeltilmesine gelmiştir. Daha önce de belirttiğimiz gibi bu düzeltme işlemi clone bayraklarına 
     bakılarak sığ ya da derin biçimde yapılabilmektedir. copy_process fonksiyonu içerisinde task_struct nesnesinin çeşitli 
     alanlarının düzeltmesi ve duruma göre derin biçimde kopyalanması copy_xxx fonksiyonları yoluyla gerçekleştirilmektedir:
@@ -4851,8 +4851,8 @@ void exit_sys(const char *msg)
 ----------------------------------------------------------------------------------------------------------------------*/
 
 /*----------------------------------------------------------------------------------------------------------------------
-    Üst prosesin çalışma dizini gibi, kök dizini gibi, umask değeri gibi dosya sistemine ilişkin bilgilerin task_struct y
-    apısındaki fs_struct türünden fs gösterici elemanında tutulduğunu anımsayınız:
+    Üst prosesin çalışma dizini gibi, kök dizini gibi, umask değeri gibi dosya sistemine ilişkin bilgilerin task_struct 
+    yapısındaki fs_struct türünden fs gösterici elemanında tutulduğunu anımsayınız:
     
     struct task_struct {
         /* .. */
@@ -4901,8 +4901,8 @@ void exit_sys(const char *msg)
         return 0;
     }
 
-    Fonksiyondaki fs yerel değişkeni üst prosesin fs_struct nesnesini göstermektedir. Kopyalama CLONE_FS bayrağına 
-    bakılarak yapılmıştır:
+    Fonksiyonun başında üst task_struct nesnesinin fs_struct elemanının adresi fs değişkenine yerleştirilmiştir. Daha 
+    sonra düzeltme işlemi CLONE_FS bayrağına bakılarak yapılmıştır:
 
     /*... */
 
@@ -4922,9 +4922,9 @@ void exit_sys(const char *msg)
 
     /* ... */
 
-    Görüldüğü gibi CLONE_FS bayrağı belirtilmilse yalnızca nesnedeki users sayacı artırılmıştır. Eğer CLONE_FS bayrağı
+    Görüldüğü gibi CLONE_FS bayrağı belirtilmişse yalnızca nesnedeki users sayacı artırılmıştır. Eğer CLONE_FS bayrağı
     belirtilmemişse copy_fs_struct fonksiyonu ile yeni bir fs_struct nesnesi yaratılıp içerik kopyalaması yapılmıştır. 
-    copfs_struct fonksiyou da şöyle yazılmıştır:
+    copy_fs_struct fonksiyonu da şöyle yazılmıştır:
 
     struct fs_struct *copy_fs_struct(struct fs_struct *old)
     {
@@ -4946,15 +4946,14 @@ void exit_sys(const char *msg)
         return fs;
     }
 
-    Burada önce fs_struct nesnesinin kendi dilim önbelleğinden tahsis edilmiştir. Sonra da tahsisat başarılıysa içerik 
-    kopyalaması yapılmıştır. 
+    Burada önce fs_struct nesnesi dilim önbelleğinden tahsis edilerek içerik kopyalaması yapılmıştır.
 ----------------------------------------------------------------------------------------------------------------------*/
 
 /*----------------------------------------------------------------------------------------------------------------------
-    Şimdi de fork/clone işlemi sırasında üst prosesin sanal bellek alanının alt prosese nasıl kopyalandığını açıklayalım.
-    Bu işlem copy_process fonksiyonu içerisindeki copy_mm fonksiyonu tarafından yapılmaktadır. Anımsanacağı gibi prosesin
-    tüm sanal bellek alanına ilişkin bilgiler task_struct içerisindeki mm ve active_mm göstericilerinin gösterdiği yerdeki 
-    mm_struct nesnesinde saklanmaktadır:
+    Şimdi de fork/clone işlemi sırasında yeni yaratılan task_struct nesnesinin sanal bellek alanının nasıl düzeltildiğine 
+    bakalım. Bu işlem copy_process fonksiyonu içerisindeki copy_mm fonksiyonu tarafından yapılmaktadır. Anımsanacağı gibi 
+    prosesin tüm sanal bellek alanına ilişkin bilgiler task_struct içerisindeki mm ve active_mm göstericilerinin gösterdiği 
+    yerdeki mm_struct nesnesinde saklanıyordu:
     
     struct task_struct {
         /* ... */
@@ -4965,29 +4964,29 @@ void exit_sys(const char *msg)
         /* ... */
     };
     
-    Bu iki göstericinin istisna durumlar dışında aynı nesneyi gösterdiğini anımsayınız. 
+    Bu iki göstericinin istisna bazı durumlar dışında aynı nesneyi gösterdiğini anımsayınız. 
 
     Prosesin sanal bellek alanına ilişkin bölgelere VMA (Virtual Memory Area) dendiğini anımsayınız. Bu VMA nesneleri 
-    de güncel çekirdeklerde "maple" ağacı yoluyla tutuluyordu. 
+    de güncel çekirdeklerde "maple ağacı" yoluyla tutuluyordu. 
 
-    copy_mm fonksiyonun çağrı zinciri şöyledir:
+    copy_mm fonksiyonunun çağrı zinciri şöyledir:
 
     copy_process()                                   kernel/fork.c
     └─ copy_mm(clone_flags, p)
-        ├─ current->mm == NULL      → kernel thread: hiçbir şey yapma
-        ├─ CLONE_VM varsa           → mmget(oldmm): aynı mm'yi paylaş
-        └─ yoksa (normal fork)      → dup_mm(p, oldmm)
-            ├─ allocate_mm()                       → boş mm_struct
-            ├─ memcpy(mm, oldmm, sizeof(*mm))      → bütün alanları kopyala
-            ├─ mm_init(mm, p)                      → paylaşılamayanları sıfırla/yeniden ayır
+        ├─ current->mm == NULL                      → kernel thread: hiçbir şey yapma
+        ├─ CLONE_VM varsa                           → mmget(oldmm): aynı mm'yi paylaş
+        └─ yoksa (normal fork)                      → dup_mm(p, oldmm)
+            ├─ allocate_mm()                        → boş mm_struct
+            ├─ memcpy(mm, oldmm, sizeof(*mm))       → bütün alanları kopyala
+            ├─ mm_init(mm, p)                       → paylaşılamayanları sıfırla/yeniden ayır
             ├─ uprobe_start_dup_mmap()
-            ├─ dup_mmap(mm, oldmm)                 → mm/mmap.c
-            │   ├─ __mt_dup()                      → maple ağacının iskeleti
+            ├─ dup_mmap(mm, oldmm)                  → mm/mmap.c
+            │   ├─ __mt_dup()                       → maple ağacının iskeleti
             │   └─ for_each_vma():
-            │       ├─ vm_area_dup()               → VMA nesnesi
-            │       ├─ anon_vma_fork()             → ters eşleme (rmap) zinciri
-            │       ├─ vma_iter_bulk_store()       → ağaçtaki girişi değiştir
-            │       └─ copy_page_range()           → sayfa tabloları (COW)
+            │       ├─ vm_area_dup()                → VMA nesnesi
+            │       ├─ anon_vma_fork()              → ters eşleme (rmap) zinciri
+            │       ├─ vma_iter_bulk_store()        → ağaçtaki girişi değiştir
+            │       └─ copy_page_range()            → sayfa tabloları (COW)
             ├─ uprobe_end_dup_mmap()
             └─ hiwater_rss, hiwater_vm, binfmt modül referansı
 
@@ -5031,16 +5030,14 @@ void exit_sys(const char *msg)
         return 0;
     }
 
-    Fonksiyonun tsk parametresi alt prosesin task_struct nesnesini belirtmektedir. Üst prosesin mm göstericisi yerel 
+    Fonksiyonun tsk parametresi alt task_struct nesnesini belirtmektedir. Üst task_struct nesnesinin mm göstericisi yerel 
     oldmm değişkenine atanmıştır:
-
-    struct mm_struct *mm, *oldmm;
-    /* ... */
 
     oldmm = current->mm;
 
-    Sonra CLONE_VM bayrağına bakılmıştır. Bu bayrak set edilmişse (thread'lerdeki tipik durum) yeni bir mm nesnesi 
-    yaratılmayacak, alt prosesin mm gösteicisi üst prosesin mm gösterici ile aynı nesneyi gösterecektir:
+    Sonra CLONE_VM bayrağına bakılmıştır. Bu bayrak set edilmişse (thread yaratımındaki tipik durum) yeni bir mm nesnesi 
+    yaratılmayacak, alt task_struct nesnesinin mm göstericisi üst task_struct nesnesinin mm göstericisi ile aynı nesneyi 
+    gösterecektir:
 
     if (clone_flags & CLONE_VM) {
 		mmget(oldmm);
@@ -5058,8 +5055,8 @@ void exit_sys(const char *msg)
     tsk->mm = mm;
 	tsk->active_mm = mm;
 
-    Burada asıl kopyalamayı yapan fonksiyonun dup_mm fonksiyonu olduğuna dikkat ediniz. dup_mm fonksiyonu kopyalamayı 
-    dört aşamada yapmaktadır:
+    Burada asıl kopyalamayı yapan fonksiyonun dup_mm olduğuna dikkat ediniz. dup_mm fonksiyonu kopyalamayı dört aşamada 
+    yapmaktadır:
 
     1) Önce tümden kopyala
     2) Düzeltme mm_init(), iki nesne arasında paylaşılmaması gereken her şeyi sıfırlar ya da yeniden ayırlar.
@@ -9240,7 +9237,7 @@ int main(int argc, char *argv[], char *envp[])
 ----------------------------------------------------------------------------------------------------------------------*/
 
 /*----------------------------------------------------------------------------------------------------------------------
-    Peki UNIX/Linux sistemlerinde bir proses yalnızca _exit fonksiyouyla mı sonlandırılmaktadır? İşte aslında _exit 
+    Peki UNIX/Linux sistemlerinde bir proses yalnızca _exit fonksiyonuyla mı sonlandırılmaktadır? İşte aslında _exit 
     fonksiyonun dışında (yani Linux'ta sys_exit_group sistem fonksiyonunun dışında) prosesin birkaç sonlanma senaryosu 
     da vardır. Örneğin yukarıda da belirttiğimiz gibi bir prosesin son thread'i sonlandığında kimse _exit fonksiyonunu 
     çağırmamıştır. Ama proses işletim sistemi tarafından sonlandırılmaktadır. Prosesin sonlandırılmasına yol açan 
