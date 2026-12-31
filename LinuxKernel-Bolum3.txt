@@ -17,7 +17,7 @@
 
                         Kurs Notları E-kitap haline de getirilmektedir: linuxkernelbook.readthedocs.io
 
-                                        Son Güncelleme: 28/12/2026 - Pazartesi
+                                        Son Güncelleme: 31/12/2026 - Perşembe
 
 ----------------------------------------------------------------------------------------------------------------------*/
 
@@ -4460,6 +4460,11 @@ void exit_sys(const char *msg)
     Bu copy fonksiyonlarınının bazıların inceleyelim. (Bazı copy fonksiyonları henüz görmediğimiz konulara ilişkin olduğu 
     için burada onların ayrıntılarına girmeyeceğiz.)
 
+    Üst task_struct nesnesindeki yetkisel bilgiler yeni yaratılan task_struct nesnesine copy_creds fonksiyonu tarafından
+    kopyalanmaktadır. copy_creds fonksiyonu çağrıyı yapan thread'e ilişkin task_struct nesnesinin  "gerçek ve etkin 
+    kullanıcı ve grup ID'leri gibi" yetkisel alanlarını düzeltmektedir. Güncel çekirdeklerde prosesin yetkisel bilgilerinin 
+    bulunduğu nesnelerin adresleri task_struct içerisindeki üç farklı elemanda tutulmaktadır:
+
     copy_creds fonksiyonu çağrıyı yapan thread'in "gerçek ve etkin kullanıcı ve grup ID'leri gibi" yetkisel alanlarını 
     düzeltmektedir. Güncel çekirdeklerde prosesin yetkisel bilgilerinin bulunduğu nesnelerin adresleri task_struct 
     içerisindeki üç farklı elemanda tutulmaktadır:
@@ -4526,7 +4531,9 @@ void exit_sys(const char *msg)
 
     copy_creds fonksiyonunda clone bayraklarına da bakılarak işlemi uygulayan task_struct nesnesindeki cred ve real_cred
     göstericileri yeni task_struct nesnesine kopyalanmaktadır. 
+----------------------------------------------------------------------------------------------------------------------*/
 
+/*----------------------------------------------------------------------------------------------------------------------
     copy_files fonksiyonu yaratımı yapan task_struct nesnesindeki açık dosya bilgilerini yeni yaratılan task_struct 
     nesnesine clone bayraklarına bakarak kopyalamaktadır. Anımsanacağı gibi task_struct nesnesinin içerisindeki files 
     göstericisi files_struct nesnesini gösteriyordu. files_struct nesnesinin fdt elemanı fdtable nesnesini gösteriyordu. 
@@ -4710,14 +4717,7 @@ void exit_sys(const char *msg)
 ----------------------------------------------------------------------------------------------------------------------*/
 
 /*----------------------------------------------------------------------------------------------------------------------
-    dup_fd fonksiyonunda önce yeni bir files_struct nesnesi tahsis edilmiştir:
-
-    newf = kmem_cache_alloc(files_cachep, GFP_KERNEL);
-	if (!newf)
-		return ERR_PTR(-ENOMEM);
-
-    Tahsisatın files_struct nesnelerine ilişkin dilim önbelleğinden yapıldığına dikkat ediniz. files_struct ve fdtable 
-    yapılarını anımsatmak istiyoruz:
+    Bu noktada önce files_struct ve fdtable yapılarını anımsatmak istiyoruz:
 
     struct files_struct {
     /*
@@ -4742,26 +4742,37 @@ void exit_sys(const char *msg)
 
     struct fdtable {
         unsigned int max_fds;
-        struct file __rcu **fd;      /* current fd array */
+        struct file __rcu **fd;             /* current fd array */
         unsigned long *close_on_exec;
         unsigned long *open_fds;
         unsigned long *full_fds_bits;
         struct rcu_head rcu;
     };
+    
+    dup_fd fonksiyonunda önce yeni bir files_struct nesnesi tahsis edilmiştir:
 
-    Anımsanacaı gibi çekirdek aslında dosya betimeleyici tablosunun yerini fdt göstericisinden hareketle tespit 
-    etmektedir. dup_fd fonksiyonu içerisnde önce new_fd göstericisi yeni tahsis edilen files_struct içerisindeki 
-    fdtab elemanını gösterir hale getirilmiştir:
+    newf = kmem_cache_alloc(files_cachep, GFP_KERNEL);
+	if (!newf)
+		return ERR_PTR(-ENOMEM);
 
-    struct fdtable *old_fdt, *new_fdt;
-    /* ... */
+    Tahsisatın files_struct nesnelerine ilişkin dilim önbelleğinden yapıldığına dikkat ediniz. Sonra tahsis 
+    edilen files_struct nesnesine ilkdeğerleri verilmiştir:
+
+    atomic_set(&newf->count, 1);
+
+	spin_lock_init(&newf->file_lock);
+	newf->resize_in_progress = false;
+	init_waitqueue_head(&newf->resize_wait);
+	newf->next_fd = 0;
+
+    Anımsanacağı gibi çekirdek aslında dosya betimleyici tablosunun yerini fdt göstericisinden hareketle tespit 
+    etmektedir. dup_fd fonksiyonu içerisinde new_fdt göstericisi yeni tahsis edilen files_struct nesnesindeki fdtab 
+    elemanını gösterir hale getirilmiştir:
 
     new_fdt = &newf->fdtab;
 
-    Sonra başlangıç durumunu oluşturmak için fdtable yapısında bulunan göstericiler files_struct nesnesindeki Başlangıç
-    nesneleri gösterir hale getirilmiştir:
+    Sonra fdtable nesnesinin elemanlarına ilk değerleri verilmiştir:
 
-    newf->next_fd = 0;
 	new_fdt = &newf->fdtab;
 	new_fdt->max_fds = NR_OPEN_DEFAULT;
 	new_fdt->close_on_exec = newf->close_on_exec_init;
@@ -4769,20 +4780,21 @@ void exit_sys(const char *msg)
 	new_fdt->full_fds_bits = newf->full_fds_bits_init;
 	new_fdt->fd = &newf->fd_array[0];
 
-    Buurada bir noktaya dikkat ediniz. Aslında fork işlemini yaapan prosesin dosya betimleyici tablosu bbüyütülmüş 
-    olduğu için bu başlangıç nesnelerinden kopmuş olabilir. Ancak burada kopyalama zaten bu büyütme dikkate alınarak 
-    yapılmaktadır. Bunun zaman kaybı oluşturacağını düşünebilirsiniz. Ancak tek hamlede son durumun oluşturulmasının 
-    başka maliyetleri de söz konusu olmaktadır. Bu başlangıç nesnelerinin long türünün bit uzunluğu olan değerde olduğunu 
-    anımsayınız (yani 32 bit sistemlerde 32, 64 bit sistemlerde 64). Sıradan programların çoğu 64 dosyadan daha fazla 
-    dosya açmamaktadır. 
+    Burada bir noktaya dikkat ediniz. Aslında fork işlemini yapan prosesin dosya betimleyici tablosu büyütülmüş 
+    olduğu için buradaki göstericiler başlangıç nesnelerinden kopmuş da olabilir. dup_fd fonksiyonunda daha sonra 
+    bu durum da göz önünde bulundurulup düzeltmeler yapılmaktadır. Önce eski küçük tablo kullanılacakmış gibi 
+    işlemlere başlanıp sonra düzeltme işleminin yapılmasının zaman kaybı oluşturacağını düşünebilirsiniz. Ancak tek 
+    hamlede son durumun oluşturulmasının başka maliyetleri de söz konusu olmaktadır. Bu başlangıç nesnelerinin long 
+    türünün bit uzunluğu olan değerde olduğunu anımsayınız (yani 32 bit sistemlerde 32, 64 bit sistemlerde 64). 
+    Sıradan programların çoğu 64 dosyadan daha fazla dosyayı açık tutmamaktadır. 
 
-    dup_fd fonksiyonunda daha sonra üst prosesin dosya betimelycisi tablosunun gerçek uzunluğu tespit eidlmiştir:
+    dup_fd fonksiyonunda daha sonra üst prosesin dosya betimleyici tablosunun gerçek uzunluğu tespit edilmiştir:
 
     old_fdt = files_fdtable(oldf);
 	open_files = sane_fdtable_size(old_fdt, punch_hole);
 
-    Bundan sonra üst prosesin dosya betimelyici tablosu alt prosesin başlangıçta yaratılan dosya betimleyici tablosundan
-    byükse alt prosesteki tablo genişletilmiştir:
+    Bundan sonra üst prosesin dosya betimleyici tablosu alt prosesin başlangıçta yaratılan dosya betimleyici tablosundan
+    büyükse alt prosesteki tablo genişletilmiştir:
 
     /* ... */
 
@@ -4810,11 +4822,11 @@ void exit_sys(const char *msg)
 
     /* ... */
 
-    Burada neden if deyimi yerine while döngüsünün kullanıldığını merak edebilirsiniz. spinlock kilidi bırakıldığında 
-    üst prosesin bir thread'i o sırada yeni bir dosya yaratıp bu tablolarıbüyütmüş olabilir. Tabii unlikely derleyici 
-    direktifinden de anlaşılacağı gibi bu durumun gerçekleşme olsaılığı çok düşüktür. 
+    Burada neden if yerine while döngüsünün kullanıldığını merak edebilirsiniz. spinlock kilidi bırakılınca üst prosesin 
+    bir thread'i o sırada yeni bir dosya yaratıp bu tabloları büyütmüş olabilir. Tabii unlikely derleyici direktifinden de 
+    anlaşılacağı gibi bu durumun gerçekleşme olasılığı çok düşüktür. 
 
-    Sonra üst prosesin dosya betimleyici tablosunun bilgileri alt prosese kopyalamıştır:
+    Sonra üst prosesin dosya betimleyici tablosunun bilgileri alt prosese kopyalanmıştır:
 
     /* ... */
 
@@ -4823,20 +4835,6 @@ void exit_sys(const char *msg)
 	old_fds = old_fdt->fd;
 	new_fds = new_fdt->fd;
 
-	/*
-	 * We may be racing against fd allocation from other threads using this
-	 * files_struct, despite holding ->file_lock.
-	 *
-	 * alloc_fd() might have already claimed a slot, while fd_install()
-	 * did not populate it yet. Note the latter operates locklessly, so
-	 * the file can show up as we are walking the array below.
-	 *
-	 * At the same time we know no files will disappear as all other
-	 * operations take the lock.
-	 *
-	 * Instead of trying to placate userspace racing with itself, we
-	 * ref the file if we see it and mark the fd slot as unused otherwise.
-	 */
 	for (i = open_files; i != 0; i--) {
 		struct file *f = rcu_dereference_raw(*old_fds++);
 		if (f) {
@@ -4849,14 +4847,12 @@ void exit_sys(const char *msg)
 
     /* ... */
 
-  get_file fonksiyonunun dosya nesnesinin sayacını da artırdığını anımsayınız.
+    get_file fonksiyonunun dosya nesnesinin sayacını da artırdığını anımsayınız.
 ----------------------------------------------------------------------------------------------------------------------*/
 
 /*----------------------------------------------------------------------------------------------------------------------
-    Üst prosesin task_struct öğelerinin alt prosese kopyalanma işlemininin copy_process fonksiyonundaki copy_xxx 
-    fonksiyonlarıyla yapıdlığını belirtmiştik. Üst prosesin çalışma dizini gibi, kök dizini gibi, umask değeri gibi 
-    dosya sistemine ilişkin bilgilerin task_struct yapısındaki fs_struct türünden fs gösterici elemanında  tutulduğunu 
-    anımsayınız:
+    Üst prosesin çalışma dizini gibi, kök dizini gibi, umask değeri gibi dosya sistemine ilişkin bilgilerin task_struct y
+    apısındaki fs_struct türünden fs gösterici elemanında tutulduğunu anımsayınız:
     
     struct task_struct {
         /* .. */
@@ -4866,9 +4862,9 @@ void exit_sys(const char *msg)
         /* ... */
     };
     
-    Çekirdeğin kursun yapıldığı zamanda stabil olmayan 7.3 versiyonunda ffs göstericisinin yanı sıra real_fs göstericisi de
-    task_struct yapısına eklenmiştir. Biz burada real_fs elemanı üzerinde durmayacağız. Ancak bunlar zaten aynı nesneyi 
-    göstermektedir. Bunların ayrışması tek bir istisna noktada mümkün olmaktadır. 
+    Çekirdeğin kursun yapıldığı zamanda stabil olmayan 7.3 versiyonunda fs göstericisinin yanı sıra real_fs göstericisi de
+    task_struct yapısına eklenmiştir. Biz burada real_fs elemanı üzerinde durmayacağız. Ancak bunlar zaten normalde aynı 
+    nesneyi göstermektedir. Bunların ayrışması tek bir özel durumda mümkün olmaktadır. 
 
     Güncel çekirdeklerdeki fs_struct yapısını anımsatmak istiyoruz:
 
@@ -4880,8 +4876,9 @@ void exit_sys(const char *msg)
         struct path root, pwd;
     } __randomize_layout;
 
-    fork/clone işlem sırasında bu nesnenin üst prosesten alt prosese kopyalanması copy_process fonksiyonundaki copy_fs 
-    fonksiyonu tarafından yapılmaktadır. Güncel çekirdeklerde bu fonksiyon "kernel/fork.c" dosyasında şöyle tanımlanmıştır:
+    fork / clone işlemi sırasında bu nesnenin üst task_struct nesnesinden yeni yaratılan task_struct nesnesine 
+    kopyalanması copy_process fonksiyonundaki copy_fs fonksiyonu tarafından yapılmaktadır. Güncel çekirdeklerde bu fonksiyon 
+    "kernel/fork.c" dosyasında şöyle tanımlanmıştır:
 
     static int copy_fs(u64 clone_flags, struct task_struct *tsk)
     {
