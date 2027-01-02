@@ -5639,14 +5639,14 @@ void exit_sys(const char *msg)
     için bu fiziksel sayfaya karşı gelen page nesnesinin _mapcount elemanı 2 olmuştur. 
 
     İşte çekirdek üst prosesin sayfa tablosunu alt prosese kopyalarken (bu sürecin ayrıntıları var) R/W = 1 
-    olan yani yazılabilir sayfaların sayfa tablosu girişlerini R/W = 0 (yani read-only yapar):
+    olan yani yazılabilir sayfaların sayfa tablosu girişlerini R/W = 0 (yani read-only) hale getirir:
 
           Üst Prosesin                          Alt Prosesin
          Sayfa Tablosu                         Sayfa Tablosu
     ┌────────────────────────┐           ┌────────────────────────┐
     │          ...           │           │          ...           │
     ├────────────────────────┤           ├────────────────────────┤
-    │  PTE: PFN 0x1a2b3, RO  ├─────┬─────┤  PTE: PFN 0x1a2b3,  RO │
+    │  PTE: PFN 0x1a2b3, RO  ├─────┬─────┤  PTE: PFN 0x1a2b3, RO  │
     ├────────────────────────┤     │     ├────────────────────────┤
     │          ...           │     │     │          ...           │
     └────────────────────────┘     │     └────────────────────────┘
@@ -5655,17 +5655,18 @@ void exit_sys(const char *msg)
                        ┌────────────────────────┐
                        │     Fiziksel sayfa     │
                        │      PFN 0x1a2b3       │
-                       │      mapcount = 2      │
+                       │      _mapcount = 2     │
                        └────────────────────────┘
 
-    Şimdi artık üst ya da alt proses bu sayfaya yazma yapmaya çalıştığında artık VMA olarak yazma hakkına sahip olduğu 
-    halde  "sayfa hatası (page fault)" oluşacaktır. Bu yukarıdaki tablodaki 5. Durum'dur. İşte işletim sistemi 
-    burada "copy-on-write" mekanizmasını devreye sokmaktadır. Sayfa hatası oluştuğunda çekirdek yazma yapan proses
-    için fiziksel sayfanın bir kopyasını oluşturur ve yazma yapan prosesin sayfa tablosu girişinin artık bu yeni kopyayı 
-    göstermesini sağlar. Dolayısıyla yazma işlemi de bu yeni kopyaya yapılır. Örneğin bu sayfaya ilk yazma işlemini 
-    alt proses yapmış olsun. Artık şöyle bir durum oluşacaktır:
+    Şimdi artık üst ya da alt proses bu sayfaya yazma yapmaya çalıştığında "sayfa hatası (page fault)" oluşacaktır. 
+    Oluşan durum yukarıdaki tablodaki 5. Durum'dur. İşte çekirdek burada "copy-on-write" mekanizmasını devreye sokmaktadır. 
+    Sayfa hatası oluştuğunda çekirdek yazma yapan proses için fiziksel sayfanın bir kopyasını oluşturur ve yazma yapan 
+    prosesin sayfa tablosu girişinin artık bu yeni kopyayı göstermesini sağlar. Dolayısıyla yazma işlemi de bu yeni 
+    kopyaya yapılır. Takas alanının devreye sokulmadığı bu tür sayfa hatalarına "küçük sayfa hataları (minor page faults)" 
+    dendiğini anımsayınız. Örneğin fork işlemi sonrasında sayfaya yazma işlemini ilk olarak alt proses yapmış olsun.
+    Artık şöyle bir durum oluşacaktır:
 
-             Üst proses                           Alt proses
+            Üst Prosesin                        Alt Prosesin
            Sayfa Tablosu                        Sayfa Tablosu
     ┌────────────────────────┐           ┌────────────────────────┐
     │          ...           │           │          ...           │
@@ -5681,27 +5682,27 @@ void exit_sys(const char *msg)
     │     Fiziksel sayfa     │           │  Yeni fiziksel sayfa   │
     │      PFN 0x1a2b3       │           │      PFN 0x4c5d6       │
     │                        │           │  (içerik kopyalandı)   │
-    │      mapcount = 1      │           │      mapcount = 1      │
+    │      _mapcount = 1     │           │      _mapcount = 1     │
     └────────────────────────┘           └────────────────────────┘
 
-    Burada bazı noktalara dikkatini çekmek istiyoruz. Bu işlemden sonra fiziksel sayfalkarın mapcount sayaçlarının 1'e
-    düştüğüne dikkat ediniz. Ayrıca yazmayyı yapan alt proseste artık ilgili sayfa tablosu girişi RW durumuna getirilmiştir. 
+    Burada bazı noktalara dikkatinizi çekmek istiyoruz. Bu işlemden sonra fiziksel sayfaların _mapcount sayaçlarının 1'e
+    düştüğüne dikkat ediniz. Ayrıca yazmayı yapan alt proseste artık ilgili sayfa tablosu girişi RW durumuna getirilmiştir. 
     Ancak üst prosesteki giriş hala RO biçimindedir. Bu durumda üst proses bu sayfaya yazma yapmaya çalıştığında yine
-    sayfa hatası (page fault) oluşacaktır. Tabii çekirdek yine sayfa hatasının nedenini araştıracak ve bu 
-    sayfanın VMA'sının yazmaya izin verdiğini anlayacktır. Fakat artık mapcount değeri 1 olduğu için çekirdek bu durumun 
-    copy-on-write sonrası oluşan istisna durum olduğunu anlayacak ve sayfa tablosu girişinin RO bitini RW haline getirip 
-    yazmanın yapılmasını sağlayacaktır. 
+    sayfa hatası (page fault) oluşacaktır. Tabii çekirdek yine sayfa hatasının nedenini araştıracak ve bu sayfanın VMA'sının 
+    yazmaya izin verdiğini anlayacaktır. Fakat artık _mapcount değeri 1 olduğu için çekirdek bu durumun copy-on-write 
+    sonrası oluşan istisna durum olduğunu anlayacak ve sayfa tablosu girişinin RO bitini RW haline getirip yazmanın 
+    yapılmasını sağlayacaktır. 
 
     Görüldüğü gibi copy-on-write mekanizması sayesinde başlangıçta üst proses ile alt proses aynı fiziksel sayfaları 
-    gösteriyor durumda olur. Ayrıştırma yalnızca yazma yapıldığında sağlanmaktadır. 
+    gösteriyor durumda olur. Ayrıştırma işlemi yalnızca sayfaya yazma yapıldığında gerçekleştirilmektedir. 
 ----------------------------------------------------------------------------------------------------------------------*/
 
 /*----------------------------------------------------------------------------------------------------------------------
     Şimdi de üst prosesin sayfa tablosunun alt prosesin sayfa tablosuna kopyalanma sürecinin bazı ayrıntıları üzerinde 
-    duralım. fork/clone işleminde (CLONE_VM bayrağının belirtilmediği durumda) alt prses için sayfa tablosunun tahsisatı 
-    mm_init fonksiyonunun çağırdığı mm_alloc_pgd fonksiyonun çağırdığı pgd_alloc fonksiyonu içerisinde yapılmaktadır. 
-    Bu fonksiyonda sayfa tablosunun PGD (page Global Table) yaratılmaktadır. Üst prosesin sayfa tablosunun alt prosesin 
-    sayfa tablosuna kopyalanması ise dup_mmap fonksiyonun içerisinde VMA'lar dolaşılarak hem VMA için çağrılan copy_page_range 
+    duralım. fork/clone işleminde (CLONE_VM bayrağının belirtilmediği durumda) alt proses için sayfa tablosunun tahsisatı 
+    mm_init fonksiyonunun çağırdığı mm_alloc_pgd fonksiyonu tarafından çağrılan pgd_alloc fonksiyonu içerisinde yapılmaktadır. 
+    Bu fonksiyonda sayfa tablosunun PGD (Page Global Directory) yaratılmaktadır. Üst prosesin sayfa tablosunun alt prosesin 
+    sayfa tablosuna kopyalanması ise dup_mmap fonksiyonunun içerisinde VMA'lar dolaşılarak her VMA için çağrılan copy_page_range 
     fonksiyonu tarafından yapılmaktadır:
 
     kernel_clone()
@@ -5724,12 +5725,13 @@ void exit_sys(const char *msg)
                                             ├─ copy_present_pte()
                                             └─ copy_nonpresent_pte()
     
-    Tüm proseslerin sayfa tablolarının çekirdek alanına ilişkin kısımlarının aynı olduğunu anımsayınız. İşte pgd_alloc
-    fonksiyonu aynı zamanda bu çekirdek alanını da yeni yaratılan sayfa tablosuna (PGD tablosuna) kopyalamktadır. Yani 
-    akış pgd_alloc fonksiyonunu bitirdikten sonra artık sayfa tablosunun kullanıcı alanı boş ancak çekirdek alanı dolu 
-    durumdadır. Bunu şekilsel olarak şöyle gösterebiliriz:
+    Tüm proseslerin sayfa tablolarının çekirdek alanına ilişkin kısımlarının aynı olduğunu anımsayınız. (Bu konuda yeni 
+    çekirdeklerde konfigürasyona bağlı bazı ayrıntılar da söz konusudur.) İşte pgd_alloc fonksiyonu aynı zamanda bu 
+    çekirdek alanını da yeni yaratılan sayfa tablosuna (PGD tablosuna) kopyalamaktadır. Yani akış pgd_alloc fonksiyonunu 
+    bitirdikten sonra artık sayfa tablosunun kullanıcı alanı boş, ancak çekirdek alanı dolu durumdadır. Bunu şekilsel 
+    olarak şöyle gösterebiliriz:
 
-         Alt prosesin yeni PGD'si
+         Alt Prosesin Yeni PGD'si
     ┌───────────────────────────────┐
     │ 0..255   : boş (kullanıcı)    │
     ├───────────────────────────────┤
@@ -5829,8 +5831,8 @@ void exit_sys(const char *msg)
 
     Bu döngüde önce kaynak VMA'nın ve hedef VMA'nın sayfa tablosundaki yerleri belirlenmiş sonra döngü içerisinde 
     kopyalama yapılmıştır. Ancak sayfa tabloları kademeli olduğu için burada çağrılan copy_p4d_range fonksiyonu 
-    saonraki kademedeki fonksiyonu çağırıp böyle kademe kademe kopyalama yapılmıştır. Yukarıda verdiğimiz çağrı 
-    zincirisinin copy_page_range fonksiyonundan itibaren olan kısmı şöyldir:
+    sonraki kademedeki fonksiyonu çağırıp böyle kademe kademe kopyalama yapılmıştır. Yukarıda verdiğimiz çağrı 
+    zincirinin copy_page_range fonksiyonundan itibaren olan kısmı şöyledir:
 
     ...
     copy_p4d_range()
@@ -5841,14 +5843,14 @@ void exit_sys(const char *msg)
                 └─ copy_nonpresent_pte()
 
     Görüldüğü gibi burada dördüncü kademe sayfa tablosundan üçüncü kademeye, üçüncü kademeden nihai sayfa tablosuna 
-    geçilmiştir. Sayfa tablosu girişleri copy_pte_range fonksiyonunda yapılmaktadır. Burada copy-on-write durumunda 
-    RW olan girişler RO haline de getirilmektedir. 
+    geçilmiştir. Sayfa tablosu girişlerinin kopyalanması copy_pte_range fonksiyonunda yapılmaktadır. Burada copy-on-write 
+    durumunda RW olan girişler RO haline de getirilmektedir. 
 ----------------------------------------------------------------------------------------------------------------------*/
 
 /*----------------------------------------------------------------------------------------------------------------------
-    Peki üst prosesteki hangi sayfa tablosu girişlerin alt prosese kopyalanmaktadır? Biz yukarıda bazı girişlerin 
+    Peki üst prosesteki hangi sayfa tablosu girişleri alt prosese kopyalanmaktadır? Biz yukarıda bazı girişlerin 
     kopyalanmadığını belirtmiştik. İşte bu kararı VMA temelinde copy_page_range fonksiyonunun çağırdığı vma_needs_copy
-    fonksiyonu vermektedir. copy_page_range fonksiyonun başı şöyledir:
+    fonksiyonu vermektedir. copy_page_range fonksiyonunun başı şöyledir:
 
     int copy_page_range(struct vm_area_struct *dst_vma, struct vm_area_struct *src_vma)
     {
@@ -5860,7 +5862,7 @@ void exit_sys(const char *msg)
         /* ... */
     }
 
-    Burada eğer ilgili VMA'nuın sayfa tablosu girişleri alt prosese kopyalanayacaksa hemen fonksiyon sonlandırılmıştır. 
+    Burada eğer ilgili VMA'nın sayfa tablosu girişleri alt prosese kopyalanmayacaksa hemen fonksiyon sonlandırılmıştır. 
     Güncel çekirdeklerde vma_needs_copy fonksiyonu şöyle yazılmıştır:
 
     static bool vma_needs_copy(struct vm_area_struct *dst_vma, struct vm_area_struct *src_vma)
@@ -5890,7 +5892,7 @@ void exit_sys(const char *msg)
     Bu durumda kopyalanan VMA'lar şunlardır:
 
     ┌───────────────────────────┬────────────────────────────────┬────────────────────────────────┐
-    │           Koşul           │            Örnekler            │   Neden kopyalanmak zorunda?   │
+    │           Koşul           │            Örnekler            │   Neden Kopyalanmak Zorunda?   │
     ├───────────────────────────┼────────────────────────────────┼────────────────────────────────┤
     │ anon_vma var              │ heap, stack, yazılmış          │ Anonim sayfaların başka bir    │
     │                           │ .data/.bss, MAP_PRIVATE olup   │ kaynağı yoktur. PTE kaybolursa │
@@ -5908,7 +5910,7 @@ void exit_sys(const char *msg)
     Kopyalanmayan VMA'lar ise şunlardır:
 
     ┌────────────────────────────────┬───────────────────────────────────┐
-    │            VMA türü            │        Neden kopyalanmaz?         │
+    │            VMA türü            │        Neden Kopyalanmaz?         │
     ├────────────────────────────────┼───────────────────────────────────┤
     │ Hiç yazılmamış özel dosya      │ Sayfalar sayfa önbelleğinde       │
     │ eşlemeleri: programın ve       │ durur, ilk erişimde oradan        │
@@ -5931,12 +5933,12 @@ void exit_sys(const char *msg)
 
     Burada önemli bir noktaya dikkat ediniz: Üst prosesin makine kodlarının bulunduğu ".text" biçiminde isimlendirilen
     VMA alanına ilişkin sayfa tablosu girişleri alt prosese kopyalanmamaktadır. Bu durumda fork çıkışında alt proseste 
-    hemen sayfa hatası (page fault) oluşur. Ancak bu sayfa hatasında bir disk okumasuı yapılmaz. Çünkü ".text"
-    bölümü çalıştırılabilir dosyadan eşlenmiştir ve onun sayfa önbelleğinde zaten bulunmaktadır. Bemzer biçimde 
-    mmap fonksiyonuyla MAP_SHARED olarak tahsis edilmiş olan VMA'ların sayfa tablosu girişleri de alt prosese kopyalanmamaktadır. 
-    Bunlar da sayfa önbelleğinden elde edilmektedir. Peki neden yukarıdaki VMA'lara karşı gelen sayfa girişleri 
+    hemen sayfa hatası (page fault) oluşur. Ancak bu sayfa hatasında bir disk okuması yapılmaz. Çünkü ".text" bölümü 
+    çalıştırılabilir dosyadan eşlenmiştir ve onun sayfa önbelleğinde zaten bulunmaktadır. Benzer biçimde mmap fonksiyonuyla 
+    MAP_SHARED olarak tahsis edilmiş olan VMA'ların sayfa tablosu girişleri de alt prosese kopyalanmamaktadır. Bunlar 
+    da sayfa önbelleğinden elde edilmektedir. Peki neden yukarıdaki VMA'lara karşı gelen sayfa tablosu girişleri 
     kopyalanmamaktadır? Bunun temel nedeni aslında kopyalama sürecinin hızlandırılmak istenmesidir. Çünkü bu alanlar 
-    zaten talep edildiğinde kaynağından bulunup "küçük hata (minor fault)" ile elde edilebilmektedir. 
+    zaten talep edildiğinde kaynağından bulunup "küçük sayfa hatası (minor page fault)" ile elde edilebilmektedir. 
 ----------------------------------------------------------------------------------------------------------------------*/
 
 /*----------------------------------------------------------------------------------------------------------------------
