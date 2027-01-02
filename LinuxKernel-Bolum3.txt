@@ -17,7 +17,7 @@
 
                         Kurs Notları E-kitap haline de getirilmektedir: linuxkernelbook.readthedocs.io
 
-                                        Son Güncelleme: 31/12/2026 - Perşembe
+                                        Son Güncelleme: 02/01/2027 - Cumartesi
 
 ----------------------------------------------------------------------------------------------------------------------*/
 
@@ -5058,12 +5058,12 @@ void exit_sys(const char *msg)
     Burada asıl kopyalamayı yapan fonksiyonun dup_mm olduğuna dikkat ediniz. dup_mm fonksiyonu kopyalamayı dört aşamada 
     yapmaktadır:
 
-    1) Önce tümden kopyala
-    2) Düzeltme mm_init(), iki nesne arasında paylaşılmaması gereken her şeyi sıfırlar ya da yeniden ayırlar.
-    3) İçeriğin kopyası (derin kopyalama
+    1) Bütünsel kopyalama
+    2) Düzeltme işlemi
+    3) İçerik kopyalaması (derin kopyalama)
     4) Son rötuşlar
     
-    Güncel çekirdeklede bu fonksiyon "mm/mmap.c" dosyası içerisinde şöyle yazılmıştır:
+    Güncel çekirdeklerde bu fonksiyon "mm/mmap.c" dosyası içerisinde şöyle yazılmıştır:
 
     static struct mm_struct *dup_mm(struct task_struct *tsk,
 				struct mm_struct *oldmm)
@@ -5106,8 +5106,8 @@ void exit_sys(const char *msg)
         return NULL;
     }
 
-    Fonksiyon içerisinde önce allocate_mm fonksiyonu ile mm_struct için oluşturulmuş dilim önbelleğindne mm_struct
-    nesnesi tahsis edilmiştir. Sonra üst prosesin mm_struct nesnesi yeni tahsis edilen nesneye memcpy fonksiyonyla 
+    Fonksiyon içerisinde önce allocate_mm fonksiyonu ile mm_struct için oluşturulmuş dilim önbelleğindne mm_struct nesnesi 
+    tahsis edilmiştir. Fonksiyonda daha sonra üst prosesin mm_struct nesnesi yeni tahsis edilen nesneye memcpy fonksiyonyla 
     kopyalanmıştır:
     
 	memcpy(mm, oldmm, sizeof(*mm));
@@ -5193,8 +5193,8 @@ void exit_sys(const char *msg)
         return NULL;
     }
 
-    Burada mapl ağacı gibi asıl kopyalamalar dup_mmap fonksiyonunda yapımıştır. Güncel çekirdeklerde bu fonksiyon şöyle 
-    "mm/mmap.c" dosyası içerisinde yazılmıştır:
+    Burada maple ağacı gibi asıl kopyalamalar dup_mmap fonksiyonunda yapımıştır. Güncel çekirdeklerde bu fonksiyon  
+    "mm/mmap.c" dosyası içerisinde dup_mmap yazılmıştır:
 
     __latent_entropy int dup_mmap(struct mm_struct *mm, struct mm_struct *oldmm)
     {
@@ -5388,7 +5388,7 @@ void exit_sys(const char *msg)
         goto loop_out;
     }
 
-    Fonksiyon oldukça uzundur. Fonksiyonda önce VMA'ların temel bilgileri alt prosese kopyalanmıştır:
+    Fonksiyon oldukça uzundur. Fonksiyonda önce VMA'ların temel bilgileri alt task_struct nesnesine kopyalanmıştır:
 
     /* ... */
 
@@ -5399,9 +5399,10 @@ void exit_sys(const char *msg)
 
     /* ... */
 
-    Üst prosesin maple ağacı alt prosese __mt_dup fonksiyonunda kopyalanmıştır. Bu fonksiyon üst prosesin maple ağacının 
-    her düğümünü alt proseste oluşturmaktadır. Ancak yaprak düğümlerin gösterdiği VMA nesnelerinin kopyalarını çıkartmamaktadır. 
-    VMA nesnelerinin kopyaları daha sonra aşağıdaki döngü içerisinde yapılmaktadır
+    Üst task_struct nesnesinin maple ağacı alt task_struct nesnesine __mt_dup fonksiyonunda kopyalanmıştır. Bu fonksiyon üst 
+    task_struct nesnesinin maple ağacının her düğümünü alt task_struct nesnesinde oluşturmaktadır. Ancak yaprak düğümlerin 
+    gösterdiği VMA nesnelerinin kopyalarını çıkartmamaktadır. VMA nesnelerinin kopyaları aşağıdaki döngü içerisinde 
+    yapılmaktadır:
 
     for_each_vma(vmi, mpnt) {
 
@@ -5409,68 +5410,46 @@ void exit_sys(const char *msg)
 
     }
 
-    Sonuç olarak eğer CLONE_VM bayrağı girilmemişse yeni yartatılan alt prosesin maple ağacı üst prosesle derin kopyalama 
-    yoluyla hemen hemen aynı (ama tamamen aynı değil) hale getirilmiştir. Ancak üst prosesin maple ağacı ile alt prosesin 
-    maple ğacı tamamen birbirinden ayrıştırılmıştır. Burada bir noktaya dikkatinizi çekmek istiyoruz. Aslında üst prosesin 
-    sanal bellek alanındaki bazı istisnai VMA'lar alt prosesin sanal bellek alanına kopyalanmamaktadır. Hangi VMA'ların 
-    fork işlemi sırasında alt prosese kopyalanmadığı aşağıdaki tabloda belirtilmiştir:
+    Sonuç olarak eğer CLONE_VM bayrağı girilmemişse yeni yaratılan alt task_struct nesnesinin maple ağacı üst task_struct 
+    nesnesinin maple ağacı ile derin kopyalama yoluyla hemen hemen aynı (ama tamamen olmayabilir) duruma getirilmektedir. 
+    Burada istisnai bir noktaya dikkatinizi çekmek istiyoruz. Çekirdek bazı VMA'ları VM_DONTCOPY biçiminde işaretlemekte ve 
+    bu biçimde işaretlenmiş olan VMA'ları alt task_struct nesnesine kopyalamamaktadır.  
 
-    ┌──────────────────────────────┬─────────────┐
-    │           VMA türü           │ Ağaca kopya │
-    ├──────────────────────────────┼─────────────┤
-    │ Anonim private (heap, stack) │ Evet        │
-    │ Dosya private, anon_vma yok  │ Evet        │
-    │ Dosya private, anon_vma var  │ Evet        │
-    │ MAP_SHARED dosya / shmem     │ Evet        │
-    │ VM_PFNMAP / VM_MIXEDMAP      │ Evet        │
-    │ hugetlb                      │ Evet        │
-    │ VM_DONTCOPY                  │ Hayır       │
-    │ VM_WIPEONFORK                │ Evet        │
-    │ VM_LOCKED (mlock)            │ Evet        │
-    │ userfaultfd kayıtlı          │ Evet        │
-    │ vDSO                         │ Evet        │
-    └──────────────────────────────┴─────────────┘
-
-    Çekirek bazı VMA'ları VM_DONTCOPY biçiminde işaretlemekte ve bunları alt prosesin maple ağacına kopyalamamaktadır.
-
-    Maple ağacının yalnızca sanal bellek alanındaki VMA'lara ilişkin tahsisat bilgilerini tuttuğunu anımsayınız. fork 
-    sonrasında yeni yaratılan prosesin sayfa tablosunun başlangıçta nasıl olduğunu izleyen paragrafta ele alacağız. 
-
-    copY-mm fonksiyonu sonrasında üst ve alt proseslerin sanal bellek alanlarının ne hale geldiğini aşağıdaki 
-    şekille gösterebiliriz:
+    copy_mm fonksiyonu sonrasında üst ve alt task_struct nasnelerinin belirttiği sanal bellek alanlarının ne hale geldiğini 
+    aşağıdaki şekille gösterebiliriz:
 
     
-              Üst proses (oldmm)             Alt proses (mm)
-          ┌───────────────────────┐    ┌───────────────────────┐
-          │ text   r-x  (dosya)   │    │ text   r-x  (dosya)   │  sayfa tablosu
-          │                       │    │                       │  kopyalanmaz (*)
-          ├───────────────────────┤    ├───────────────────────┤
-          │ data   rw-  (özel)    │    │ data   rw-  (özel)    │  COW
-          ├───────────────────────┤    ├───────────────────────┤
-          │ heap   rw-  (anonim)  │    │ heap   rw-  (anonim)  │  COW
-          ├───────────────────────┤    ├───────────────────────┤
-          │ DMA tamponu           │    │                       │
-          │ MADV_DONTFORK         │    │   (yok: ağaçtan       │
-          │                       │    │    silindi)           │
-          ├───────────────────────┤    ├───────────────────────┤
-          │ RNG durumu            │    │ RNG durumu            │  VMA var,
-          │ MADV_WIPEONFORK       │    │ (sıfır sayfalar)      │  içerik yok
-          ├───────────────────────┤    ├───────────────────────┤
-          │ mlock'lu bölge        │    │ aynı bölge,           │  COW,
-          │ VM_LOCKED             │    │ VM_LOCKED yok         │  kilitsiz
-          ├───────────────────────┤    ├───────────────────────┤
-          │ paylaşımlı dosya      │    │ paylaşımlı dosya      │  aynı sayfalar
-          │ MAP_SHARED            │    │ MAP_SHARED            │  (COW değil)
-          ├───────────────────────┤    ├───────────────────────┤
-          │ stack  rw-            │    │ stack  rw-            │  COW
-          └───────────────────────┘    └───────────────────────┘
+      Üst task_struct (oldmm)       Alt task_struct (mm)
+    ┌───────────────────────┐    ┌───────────────────────┐
+    │ text   r-x  (dosya)   │    │ text   r-x  (dosya)   │  sayfa tablosu
+    │                       │    │                       │  kopyalanmaz (*)
+    ├───────────────────────┤    ├───────────────────────┤
+    │ data   rw-  (özel)    │    │ data   rw-  (özel)    │  COW
+    ├───────────────────────┤    ├───────────────────────┤
+    │ heap   rw-  (anonim)  │    │ heap   rw-  (anonim)  │  COW
+    ├───────────────────────┤    ├───────────────────────┤
+    │ DMA tamponu           │    │                       │
+    │ MADV_DONTFORK         │    │   (yok: ağaçtan       │
+    │                       │    │    silindi)           │
+    ├───────────────────────┤    ├───────────────────────┤
+    │ RNG durumu            │    │ RNG durumu            │  VMA var,
+    │ MADV_WIPEONFORK       │    │ (sıfır sayfalar)      │  içerik yok
+    ├───────────────────────┤    ├───────────────────────┤
+    │ mlock'lu bölge        │    │ aynı bölge,           │  COW,
+    │ VM_LOCKED             │    │ VM_LOCKED yok         │  kilitsiz
+    ├───────────────────────┤    ├───────────────────────┤
+    │ paylaşımlı dosya      │    │ paylaşımlı dosya      │  aynı sayfalar
+    │ MAP_SHARED            │    │ MAP_SHARED            │  (COW değil)
+    ├───────────────────────┤    ├───────────────────────┤
+    │ stack  rw-            │    │ stack  rw-            │  COW
+    └───────────────────────┘    └───────────────────────┘
 
     Burada bir noktaya dikkat ediniz. fork işlemini genellikle exec işlemi izlemektedir. exec işlemi sırasında da 
     prosesin bütün sanal bellek alanı ortadan kaldırılmaktadır. Bugün UNIX türevi sistemlerinin çekirdek tasarımcıları 
-    buradaki zaman kaybını önemli bulmamaktadır. Pek çok prosesin sanal bellek alanında çok fazla VMA yoktur. Kopyalama 
-    da önemli bir zaman kaybına yol açmamaktadır. Ancak anımsanacağı gibi POSIX standartlarından kaldırılmış olsa da 
-    prosesin sanal bellek alanını kopyalamayan (hemen exec yapılma garantisinin verildiği için) vfork isminde bir 
-    fork fonksiyonu da vardır. Linux bu sistem fonksiyonunu halen desteklemektedir. vfork sistem fonksiyonu kernel_clone
+    buradaki zaman kaybını önemli bulmamaktadır. Pek çok prosesin sanal bellek alanında çok fazla VMA yoktur. Dolayısıyla 
+    kopyalama da önemli bir zaman kaybına yol açmamaktadır. Ancak anımsanacağı gibi POSIX standartlarından kaldırılmış 
+    olsa da prosesin sanal bellek alanını kopyalamayan (hemen exec yapılma garantisi verildiği için) vfork isminde 
+    bir fork fonksiyonu da vardır. Linux bu sistem fonksiyonunu halen desteklemektedir. vfork sistem fonksiyonu kernel_clone
     fonksiyonunu şöyle çağırmaktadır:
 
     SYSCALL_DEFINE0(vfork)
@@ -5483,8 +5462,8 @@ void exit_sys(const char *msg)
         return kernel_clone(&args);
     }
 
-    Görüldüğü gibi burada CLONE_VM belirtilmiştir yani üst prosesin sanal bellek alanı alt prosese kapyalanmamaktadır. 
-    CLONE_VFORK ise çağrının yapıldığı sayfanın yalnızca kopyalanmasını sağlamaktadır 
+    Görüldüğü gibi burada CLONE_VM belirtilmiştir, yani üst prosesin sanal bellek alanı alt prosese kopyalanmamaktadır. 
+    CLONE_VFORK ise üst prosesin, alt proses exec yapana ya da sonlanana kadar bloke edilmesini sağlamaktadır.
 ----------------------------------------------------------------------------------------------------------------------*/
 
 /*----------------------------------------------------------------------------------------------------------------------
@@ -5492,20 +5471,20 @@ void exit_sys(const char *msg)
 ----------------------------------------------------------------------------------------------------------------------*/
 
 /*----------------------------------------------------------------------------------------------------------------------
-    fork işlemi sonrasında üst prosesin sanal bellek alanı ile alt prosesin sanal bellek alanı hemen hemen aynı tahsisatlara 
-    sahip biçime getirilmektedir. Peki alt proses için oluşturulacak yeni sayfa tablosu ne olacaktır? Öncelikle bir 
-    anımsatmada bulunmak istiyoruz. Eğer clone işlemi sırasında CLONE_VM bayrağı belirtilmişse (tipik thread yaratımı) 
-    mm_struct nesnesinin kopyası çıkartılmadığı gibi alt proses için yeni bir sayfa tablosu da oluşturulmaktadır. Üst 
-    prosesle alt proses aynı sayfa tablosunu kullanmaktadır. Ancak fork işleminde olduğu gibi VM_CLONE bayrağı belirtilmemişse 
-    bu duurmda alt proses için yeni bir sayfa tablosu oluşturulur. Ancak bu işlemin etkin yapılması gerekir. Çünkü 
-    genellikle fork tek başına değil exec işlemi ile birlikte kullanımaktadır. Dolayısıyla üst prosesin sayfa tablosunun 
-    alt prosese az maliyetle kopyalanması esastır. 
+    clone işlemi sonrasında CLONE_VM bayrağı belirtilmemişse üst prosesin sanal bellek alanı ile alt prosesin sanal 
+    bellek alanı hemen hemen aynı tahsisatlara sahip biçime getirilmektedir. Peki alt proses için oluşturulacak yeni 
+    sayfa tablosu ne olacaktır? Öncelikle bir anımsatmada bulunmak istiyoruz. Eğer clone işlemi sırasında CLONE_VM bayrağı 
+    belirtilmişse (tipik thread yaratımı) mm_struct nesnesinin kopyası çıkartılmadığı gibi alt proses için yeni bir sayfa 
+    tablosu da oluşturulmamaktadır. Üst prosesle alt proses aynı sayfa tablosunu kullanmaktadır. Eğer fork işleminde olduğu 
+    gibi CLONE_VM bayrağı belirtilmemişse bu durumda alt proses için yeni bir sayfa tablosu oluşturulur. Ancak bu işlemin 
+    etkin yapılması gerekir. Çünkü genellikle fork tek başına değil exec ile birlikte uygulanmaktadır. Dolayısıyla üst 
+    prosesin sayfa tablosunun alt prosese az maliyetle kopyalanması esastır. 
 ----------------------------------------------------------------------------------------------------------------------*/
 
 /*----------------------------------------------------------------------------------------------------------------------
-    32 bit işlemcilerde sanal adresin üç kısma 64 bit sistemlerdeki sanal adresin dört kısma ayrıldığını anımsayınız. 
-    Dolayısıyla 32 bit işlemcilerde "sayfa tablosu girişine (page table entry- PTE)" iki tablodan geçilerek, 64 bit 
-    işlemcilerde ise üç tablodan geçilrek erişilmektedir. 32 bit sistemlerdeki 4K sayflara ilişkin sanal adres bileşenlerini 
+    32 bit işlemcilerde sanal adresin üç, 64 bit işlemcilerde ise sanal adresin dört kısma ayrıldığını anımsayınız. 
+    Dolayısıyla 32 bit işlemcilerde "sayfa tablosu girişine (page table entry (PTE))" iki tablodan geçilerek, 64 bit 
+    işlemcilerde ise üç tablodan geçilerek erişilmektedir. 32 bit sistemlerdeki 4K sayfalara ilişkin sanal adres bileşenlerini 
     anımsatmak istiyoruz:
 
     ┌───────────┬───────────┬───────────┬───────────┐
@@ -5516,7 +5495,7 @@ void exit_sys(const char *msg)
     │  (2 bit)  │  (9 bit)  │  (9 bit)  │ (12 bit)  │
     └───────────┴───────────┴───────────┴───────────┘
 
-    64 bit sistemelerdeki 4K sayfalara ilişkin sanal adres bileşenleri de şöyleydi:
+    64 bit sistemlerdeki 4K sayfalara ilişkin sanal adres bileşenleri de şöyleydi:
 
     ┌──────────┬─────────┬─────────┬─────────┬─────────┬──────────┐
     │  63..48  │ 47..39  │ 38..30  │ 29..21  │ 20..12  │  11..0   │
@@ -5526,11 +5505,11 @@ void exit_sys(const char *msg)
     │ (16 bit) │ (9 bit) │ (9 bit) │ (9 bit) │ (9 bit) │ (12 bit) │
     └──────────┴─────────┴─────────┴─────────┴─────────┴──────────┘
     
-    Sayfa tablosu girişlerinde (fiziksel sayfayla eşleme yapan girişler) yalızca fiziksel sayfanın numarası değil 
-    aynı zamanda P, R/W, U/S gibi kontrol bitlerinin de bulunduğunu anımsayınız. 
+    Sayfa tablosu girişlerinde (fiziksel sayfayla eşleme yapan girişleri kastediyoruz) yalnızca fiziksel sayfanın numarası 
+    değil aynı zamanda P, R/W, U/S gibi kontrol bitlerinin de bulunduğunu anımsayınız. 
     
-    Prosesin sayfa tablosunun yeri yani "sayfa dizin tablosunun (page directory table)" yeri mm_struct yapısının 
-    içerisindeki pgd elemanında tutulmaktadır:
+    Prosesin sayfa tablosunun yeri yani "dizin tablosunun (page directory table)" yeri mm_struct yapısının içerisindeki 
+    pgd elemanında tutulmaktadır:
 
     struct mm_struct {
         /* ... */
@@ -5540,31 +5519,32 @@ void exit_sys(const char *msg)
         /* ... */
     };
 
-    proseslerin thread'leri arasındaki geçişte işlemcinin sayfa tablosunu gösteren yazmacı bu pgd elemanındaki değerle
+    Proseslerin thread'leri arasındaki geçişte işlemcinin sayfa tablosunu gösteren yazmacı bu pgd elemanındaki değerle
     yüklenmektedir. (Tabii pgd sanal adres belirtmektedir, halbuki işlemcilerin ilgili yazmacı fiziksel sayfa indeksi 
     kullanmaktadır.)
 
-    Yine prosesin sanal bellek alanını temsil eden mm_struct yapısı içerisinde iki önemli sayaç vardı:
+    Prosesin sanal bellek alanını temsil eden mm_struct yapısı içerisinde iki önemli sayacı da anımsatmak istiyoruz:
 
     mm_users: Sanal adres alanını kullanan task_struct sayısıdır. Her thread bu sayacı bir artırır. Bu sayaç sıfıra 
     düştüğünde VMA'lar ve sayfa tabloları (PGD hariç) serbest bırakılır.
 
     mm_count: mm_struct nesnesine yapılan referans sayısıdır. Tüm mm_users toplu olarak bu sayaçta 1 değerini temsil 
-    eder. Bunun dışında örneğin active_mm olarak bu mm'i ödünç almış bir çekirdek thread'i de bir referans tutar. Bu 
-    sayaç sıfıra düştüğünde PGD ve mm_struct serbest nesneleri birlikte serbest bırakılır.
+    eder. Bunun dışında örneğin active_mm olarak bu mm_struct nesnesini ödünç almış bir çekirdek thread'i de bir referans 
+    tutar. Bu sayaç sıfıra düştüğünde PGD ve mm_struct nesneleri birlikte serbest bırakılmaktadır.
     
-    Anımsanacağı gibi güncel çekirdekelrede sayfaları temsil eden page yapısının içerisiden iki referans sayacı 
+    Anımsanacağı gibi güncel çekirdeklerde sayfaları temsil eden page yapısının içerisinde iki referans sayacı 
     elemanı bulunuyordu:
 
-    _refcount: Sayfaya yapılan toplam referans sayısı: sayfa tablosu eşlemeleri, sayfa önbelleği, takas önbelleği, 
-    GUP ile alınmış referanslar vs. Sıfıra inince sayfa serbest bırakılır. 
-|  
-    _mapcount: Sayfanın kaç sayfa tablosu girişi (PTE) tarafından eşlendiğini belirtir.
+    _refcount: Sayfaya yapılan toplam referans sayısıdır. (Sayfa tablosu eşlemeleri, sayfa önbelleği, takas önbelleği, 
+    GUP ile alınmış referanslar vs.) Sıfıra inince sayfa serbest bırakılmaktadır.
+|
+    _mapcount: Sayfanın kaç sayfa tablosu girişi (PTE) tarafından eşlendiğini belirtmektedir.
 ----------------------------------------------------------------------------------------------------------------------*/
 
 /*----------------------------------------------------------------------------------------------------------------------
     Bir "sayfa hatası (page fault)" oluştuğunda çekirdek önce hataya yol açan sanal adresi inceler, duruma göre 
-    gerekli işlemleri yapar. Tipik durumlardakşi çekirdeğin yaptığı işlemler şöyledir:
+    gerekli işlemleri yapar. Biz bu sürecin ayrıntılarını sonraki bölümde ele alacağız. Ancak burada süreci kabaca 
+    özetlemek istiyoruz. Çekirdeğin sayfa hatası oluştuğunda yaptığı işlemler kabaca şöyledir:
 
     ┌──────────────────────────────────────┬────────────────────────────────────┐
     │                Durum                 │         Çekirdeğin tepkisi         │
@@ -5576,7 +5556,7 @@ void exit_sys(const char *msg)
     │    bayraklarına aykırı (ör. VM_WRITE │ (proses sonlandırılır)             │
     │    olmayan alana yazma)              │                                    │
     ├──────────────────────────────────────┼────────────────────────────────────┤
-    │ 3) VMA var, PTE boş                  │ Talep üzerine sayfalama: sayfa     │
+    │ 3) VMA var, PTE boş                  │ Talep üzerine sayfalama: Sayfa     │
     │                                      │ bulunur ya da ayrılır, PTE kurulur │
     ├──────────────────────────────────────┼────────────────────────────────────┤
     │ 4) VMA var, PTE takas girişi         │ Sayfa takastan okunur (swap-in)    │
@@ -5586,61 +5566,59 @@ void exit_sys(const char *msg)
     └──────────────────────────────────────┴────────────────────────────────────┘
 
     Sayfa hatası oluştuğunda eğer erişilmek istenen sanal adres prosesin VMA alanlarında yoksa çekirdek SIGSEGV 
-    sinyali oluşturmaktadır (1. Durum). Örneğin biz bir göstericiye rastgele bir adres uerleştirip oraya erişmek istediğimizde 
-    bu durumla karşılaşırız. Eğer erişilmek istenen sanal adtes prosesin sanal bellek alanında bir VMA tarafından 
-    kapsanıyorsa ancak yapılan erişimin türü uygun değilse bu durumda da çekirdek SIGSEGV sinyali oluşturmaktadır (2.Durum). 
-    Örneğin biz Linux'ta C'de bir string'in gösterdiği yere yazma yapmak istersek o sanal adrese ilişkin bir VMA vardır, 
-    ancak bu VMA "read-only" olduğu için yine SIGSEGV sinyali oluşacaktır. Eğer erişilmek istenen sanal adrese ilişkin 
-    bir VMA var fakat sayfa tablosu girişinin P biti 0 ise ve sayfa tablosu girişi 0'lardna oluşuyorsa o sayfa tablosu 
-    girişi için eşleştirme yapılmamıştır. Dolayısıyla sanal bellek mekanizması devreye girer, sayfa diskten RAM'e çekilip 
-    sayfa tablosu girişi oluşturulur (3. Durum). Eğer erişilmek istenen sanal adrese ilişkin VMA varsa ancak sayfa 
-    tablosu girişi (PTE) boş değilse bu durumda aslında sayfa tablosu girişinde ilgili sayfanın takastaki yeri 
-    tutulmaktadır. Çekirdek doğrudan sayfayı takas alanından alıp yükler ve sayfa tablosu girişini düzeltir (4. Durum). 
-    Eğer erişilmek istenen sanal adrese ilişkin VMA varsa ve bu VMA yazmaya izin veriyorsa ancak sayfa tablosu girişindeki
-    R/W biti 0 ise (yani sayfa read-only) ise bu durum "copy-on-write" anlamına gelmektedir. Bu durumda çekirdek izleyen
-    paragraflarda ayrıntılarını ele alacak olduğumuz "copy-on-write" mekanizmasını devreye sokmaktadır. Aşağıda büyük 
-    ve küçük saylama hatalarının özelliklerini bir tablo biçiminde veriyoruz:
+    sinyali oluşturmaktadır (1. Durum). Örneğin biz bir göstericiye rastgele bir adres yerleştirip oraya erişmek 
+    istediğimizde muhtemelen bu durumla karşılaşırız. Eğer erişilmek istenen sanal adres prosesin sanal bellek alanında 
+    bir VMA tarafından kapsanıyorsa, ancak yapılan erişimin biçimi uygun değilse bu durumda da çekirdek SIGSEGV sinyali 
+    oluşturmaktadır (2. Durum). Örneğin biz Linux'ta C'de iki tırnak ifadesiyle yaratılan bir string'in karakterlerini 
+    değiştirmek istersek o sanal adrese ilişkin bir VMA vardır, ancak bu VMA "read-only" olduğu için yine SIGSEGV sinyali 
+    oluşacaktır. Eğer erişilmek istenen sanal adrese ilişkin bir VMA var fakat sayfa tablosu girişinin P biti 0 ise ve 
+    sayfa tablosu girişi 0'lardan oluşuyorsa, o sayfa tablosu girişi için eşleştirme yapılmamıştır. Bu durumda sanal 
+    bellek mekanizması devreye girer, duruma göre sayfa diskten RAM'e çekilip sayfa tablosu girişi oluşturulur (3. Durum). 
+    Eğer erişilmek istenen sanal adrese ilişkin VMA varsa ancak sayfa tablosu girişi (PTE) boş değilse bu durumda aslında 
+    sayfa tablosu girişinde ilgili sayfanın takas alanındaki yeri tutulmaktadır. Çekirdek de doğrudan sayfayı takas alanından 
+    alıp yükler ve sayfa tablosu girişini düzeltir (4. Durum). Eğer erişilmek istenen sanal adrese ilişkin VMA varsa 
+    ve bu VMA yazmaya izin veriyorsa, ancak sayfa tablosu girişindeki R/W biti 0 ise (yani sayfa "read-only" ise) bu 
+    durumda çekirdek "copy-on-write" mekanizmasını devreye sokmaktadır. 
+    
 
     ┌───────────────┬─────────────────────┬──────────────────────────┐
-    │    Özellik    │     Minor fault     │       Major fault        │
+    │    Özellik    │     Minor Fault     │       Major Fault        │
     ├───────────────┼─────────────────────┼──────────────────────────┤
     │ Disk I/O      │ Yok                 │ Var (dosya ya da swap)   │
     │ Süre          │ µs mertebesi        │ ms mertebesi             │
     │ Uyuma (sleep) │ Genelde yok         │ Var (I/O beklenir)       │
-    │ Sayaç         │ min_flt             │ maj_flt                  │
     │ Örnek         │ Page cache hit, COW │ Page cache miss, swap-in │
     └───────────────┴─────────────────────┴──────────────────────────┘
 ----------------------------------------------------------------------------------------------------------------------*/
 
 /*----------------------------------------------------------------------------------------------------------------------
-    İşletim sistemleri terminolojisinda sayfalama hataları yapılan işlemin uzunluğuna göre iki mantıksal gruba 
+    İşletim sistemleri terminolojisinde sayfa hataları takas alanına başvurulup başvurulmadığına göre iki gruba 
     ayrılmaktadır:
 
-    1) Büyük sayfalama hataları (major pahe faults)
+    1) Büyük sayfalama hataları (major page faults)
     2) Küçük sayfalama hataları (minor page faults)
 
-    Eğer bir sayfa hatası oluştuğunda çekirdek diskten sayfayı fiziksel RAM'e yülüyorsa bu büyük sayfa hatasıdır. 
-    Ancak sayfa zaten fiziksel bellekte ise yalnızca sayfa tablosunda düzeltme yapılıyorsa bu küçük sayfa hatasıdır. 
-    Örneğin fork sonrasında copy-on-write mekanizması için oluşan sayfa hatası küçük sayfa hatasıdır. Çünkü
-    bu sayfaama hatasında diske hiç başvurulmadan bellek fiziksel nbellek üzerinde işlem yapılmaktadır. Burada büyük 
-    sayfa hatasının ele alınması sürecinin daha çok zaman aldığına dikkat ediniz. 
+    Eğer bir sayfa hatası oluştuğunda çekirdek sayfayı diskten fiziksel RAM'e yüklüyorsa yani bir takas alanı işlemi
+    yapılıyorsa bu büyük sayfa hatasıdır. Ancak sayfa zaten fiziksel bellekte ise yalnızca sayfa tablosunda düzeltmeler 
+    yapılıyorsa bu küçük sayfa hatasıdır. Örneğin fork sonrasında copy-on-write mekanizması için oluşan sayfa hatası 
+    küçük sayfa hatasıdır. Çünkü bu sayfa hatasında diske hiç başvurulmadan fiziksel bellek üzerinde işlem yapılmaktadır.
+    Burada büyük sayfa hatasının ele alınması sürecinin daha çok zaman aldığına dikkat ediniz. 
 ----------------------------------------------------------------------------------------------------------------------*/
-
 
 /*----------------------------------------------------------------------------------------------------------------------
     fork işlemi ile yeni yaratılan alt proses için de bir sayfa tablosunun oluşturulması gerektiğini belirtmiştik. 
     Peki alt proses için oluşturulan sayfa tablosunun başlangıçtaki durumu ne olacaktır? İşte çekirdek üst prosesin 
-    sayfa tablosu içeriğini alt prosesin sayta tablosuna kopyalamaktadır. Ancak bu kopyalama tamamen değil belli 
+    sayfa tablosu içeriğini alt prosesin sayfa tablosuna kopyalamaktadır. Ancak bu kopyalama tamamen değil belli 
     bir sistematikle yapılmaktadır. Yani bu kopyalamada üst prosesin sayfa tablosunun içeriği alt prosese bire bir 
-    kopyalanmamakta ancak büyük ölçüde kopyalanmaktadır. Bu kopyalamın ayrıntılarını izleyen paragrafta ele alacağız. 
+    kopyalanmamakta ancak büyük ölçüde kopyalanmaktadır. Bu kopyalamanın ayrıntılarını izleyen paragrafta ele alacağız. 
 
     fork işlemi sonrasında üst prosesin sayfa tablosunun büyük ölçüde alt prosese kopyalandığını düşünelim. Bu durumda 
     üst prosesle alt proses aynı sanal adreslerle aynı fiziksel sayfalara erişir duruma gelir. Bunlardan biri o sayfaya
-    yazma yaparsa diğeri bu yazılanı görür bu da fork semantiğine aykırıdır. Çünkü fork işlemi ile üst ve alt prosesler 
-    tamamen farklı hale gelmektedir. Peki bu durumda ne olacaktır? fork sonrasında üst alt prosesin bir aynı sayfa 
-    tablosu girişleririni aynı fiziksel sayfayı göstermesi durumunu şekilsel olarak şöyle gösterebiliriz:
+    yazma yaparsa diğeri bu yazılanı görür bu da fork semantiğine aykırıdır. Çünkü fork işlemi ile üst prosesin ve alt 
+    prosesin bellek alanları tamamen ayrışmalıdır. fork sonrasında üst ve alt proseslerin aynı sayfa tablosu girişleriinin 
+    aynı fiziksel sayfayı göstermesi durumunu şekilsel olarak şöyle gösterebiliriz:
 
-          Üst proses                            Alt proses
+          Üst Prosesin                         Alt Prosesin
          Sayfa Tablosu                         Sayfa Tablosu
     ┌────────────────────────┐           ┌────────────────────────┐
     │          ...           │           │          ...           │
@@ -5657,13 +5635,13 @@ void exit_sys(const char *msg)
                        │      mapcount = 2      │
                        └────────────────────────┘
 
-    Örnek şekilden de gördüğünüz gibi artık bu fiziksel sayfaya iki farklı sayfa tablosu girişinden referans edildiği 
-    için bu fiziksel sayfaya karşı gelen page nesnesinin mapcount elemanı 2 olmuştur. 
+    Şekilden de gördüğünüz gibi artık bu fiziksel sayfaya iki farklı sayfa tablosu girişinden referans edildiği 
+    için bu fiziksel sayfaya karşı gelen page nesnesinin _mapcount elemanı 2 olmuştur. 
 
-    İşte çekirdek üst prosesin sayfa tablosunu alt prosese kabaca kopyalarken (bu sürecin ayrıntıları var) R/W = 1 
+    İşte çekirdek üst prosesin sayfa tablosunu alt prosese kopyalarken (bu sürecin ayrıntıları var) R/W = 1 
     olan yani yazılabilir sayfaların sayfa tablosu girişlerini R/W = 0 (yani read-only yapar):
 
-          Üst proses                            Alt proses
+          Üst Prosesin                          Alt Prosesin
          Sayfa Tablosu                         Sayfa Tablosu
     ┌────────────────────────┐           ┌────────────────────────┐
     │          ...           │           │          ...           │
